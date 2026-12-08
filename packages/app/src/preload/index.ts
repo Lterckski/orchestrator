@@ -1,0 +1,30 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage } from '@orchestrator/engine';
+
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+export type Usage = { agy: QuotaBucket[]; claude: ClaudeUsage | null };
+export type RepoInfo = { repo: string; base: string; baseSha: string };
+
+function on<T>(channel: string, cb: (v: T) => void): () => void {
+  const h = (_e: IpcRendererEvent, v: T) => cb(v);
+  ipcRenderer.on(channel, h);
+  return () => ipcRenderer.removeListener(channel, h);
+}
+
+const api = {
+  chooseRepo: (): Promise<string | null> => ipcRenderer.invoke('repo:choose'),
+  checkRepo: (dir: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('repo:check', dir),
+  makePlan: (dir: string, goal: string): Promise<Result<Plan>> => ipcRenderer.invoke('plan:make', dir, goal),
+  startRun: (dir: string): Promise<Result<Plan>> => ipcRenderer.invoke('run:start', dir),
+  answerGate: (id: number, yes: boolean): Promise<void> => ipcRenderer.invoke('gate:answer', id, yes),
+  merge: (dir: string, ids: string[]): Promise<Result<Plan>> => ipcRenderer.invoke('merge', dir, ids),
+  readReview: (repo: string, id: string): Promise<string> => ipcRenderer.invoke('review:read', repo, id),
+  readLedger: (repo: string): Promise<LedgerEntry[]> => ipcRenderer.invoke('ledger:read', repo),
+  readUsage: (repo: string | null): Promise<Usage> => ipcRenderer.invoke('usage:read', repo),
+  onEvent: (cb: (e: EngineEvent) => void) => on('engine:event', cb),
+  onPlan: (cb: (p: Plan) => void) => on('plan:update', cb),
+  onGate: (cb: (g: { id: number; ids: string[] }) => void) => on('gate:between', cb),
+};
+
+export type Api = typeof api;
+contextBridge.exposeInMainWorld('orchestrator', api);

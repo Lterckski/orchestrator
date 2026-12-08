@@ -1,0 +1,86 @@
+import type { Subtask } from './plan.js';
+
+/** Planner prompt for `claude -p` in plan mode, run at the top of the user's repo. */
+export function planPrompt(goal: string): string {
+  return `You are planning work for two coding agents that will run at the same time, each in its own git worktree of this repository: Claude Code ("claude") and Google Antigravity ("agy").
+
+Goal: ${goal}
+
+Read only what you need to plan (README, CLAUDE.md or AGENTS.md, the files the goal touches). Do not edit any file and do not run commands that change anything.
+
+Rules for the plan:
+- 2 to 6 subtasks, ids t1, t2, ... in order.
+- Subtasks that could run at the same time MUST NOT change the same file. If two need the same file, make one depend on the other.
+- owner: multi-file features and refactors -> "claude"; self-contained modules, tests, docs, boilerplate -> "agy". Then balance so both have work in the first wave when a subtask could go either way.
+- doneCheck: one shell command that proves the subtask works (for example "npm test"), or null when only a review can check it. It must not use git, rm, curl, wget or sudo.
+
+Reply with only this JSON in a \`\`\`json block, nothing else:
+{
+  "goal": "<the goal>",
+  "subtasks": [
+    { "id": "t1", "title": "<short imperative>", "owner": "claude" | "agy", "files": ["<path>", ...], "dependsOn": ["<id>", ...], "doneCheck": "<command>" | null }
+  ]
+}`;
+}
+
+/** Pull the JSON object out of a model reply (a ```json block, or the whole reply). */
+export function extractJson(text: string): unknown {
+  const fenced = text.match(/```(?:json)?\s*\n([\s\S]*?)```/);
+  const candidate = (fenced ? fenced[1] : text).trim();
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    throw new Error('The planner did not reply with valid JSON.');
+  }
+}
+
+/** Job brief for one subtask, for either agent. */
+export function taskBrief(s: Subtask, worktree: string): string {
+  return `You are working in this folder only: ${worktree}
+Task ${s.id}: ${s.title}
+Files you may change: ${s.files.join(', ')}
+Done when: ${s.doneCheck ? `\`${s.doneCheck}\` passes` : 'a reviewer can confirm the task is complete'}
+
+Rules:
+- Follow CLAUDE.md or AGENTS.md in this folder if present.
+- Change only the files listed above, and only inside this folder.
+- Commands: you may run read-only ones (ls, cat, head, tail, grep, find, wc, pwd)${s.doneCheck ? ` and \`${s.doneCheck}\`` : ''}. Any other command is refused and ends your job, so don't try git, rm, curl, wget, sudo or installs. Do not commit or push.
+- Do the work yourself. Do not start other agents or sessions.
+- Stop when the task is done${s.doneCheck ? ` and \`${s.doneCheck}\` passes` : ''}. Do not add features that were not asked for.
+
+Last step: write HANDOFF.md in this folder with three short sections: what you did, what you left undone, and anything the reviewer must know.`;
+}
+
+/** Cross-review prompt. The reviewer runs read-only. */
+export function reviewPrompt(s: Subtask, r: { diff: string; checkResult: string; handoff: string }): string {
+  return `Review this change for task ${s.id}: ${s.title}
+Files it was allowed to change: ${s.files.join(', ')}
+Done-check result: ${r.checkResult}
+
+<handoff>
+${r.handoff || '(none)'}
+</handoff>
+
+<diff>
+${r.diff || '(empty diff)'}
+</diff>
+
+Check that the change does the task, stays inside the allowed files, and has no bugs you can point to. Do not edit files.
+Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES", then short numbered points, each naming the file and line.`;
+}
+
+/** One fix round after a CHANGES verdict. */
+export function fixBrief(s: Subtask, worktree: string, review: string): string {
+  return `${taskBrief(s, worktree)}
+
+A reviewer asked for changes. Fix the points below, then update HANDOFF.md.
+
+<review>
+${review}
+</review>`;
+}
+
+export function parseVerdict(review: string): 'PASS' | 'CHANGES' {
+  const first = review.split('\n').map((l) => l.replace(/[*_`#>]/g, '').trim()).find(Boolean) ?? '';
+  return /^VERDICT:\s*PASS\b/i.test(first) ? 'PASS' : 'CHANGES';
+}

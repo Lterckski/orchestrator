@@ -1,0 +1,21 @@
+{
+  "name": "@orchestrator/engine",
+  "version": "0.1.0",
+  "description": "Plan a coding goal and run it with Claude Code and Antigravity side by side, each reviewing the other.",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": { "orchestrator": "dist/cli.js" },
+  "files": ["dist"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

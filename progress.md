@@ -1,0 +1,13 @@
+# Progress
+
+## 2026-12-08
+- Repo created and pushed (rules, license, README, ignore files, attribution off).
+- `feat/engine`: TypeScript engine package with CLI. Modules: proc, ledger, agy, claude, plan, prompts, git, orchestrate, cli. 48 tests with fake claude/agy, green on Linux and macOS in GitHub Actions.
+- End-to-end check with the built CLI and fake agents: plan, y, parallel jobs, cross-review, y, merge. Works.
+- First real run on the Mac failed on permissions: agy allow rule took the whole check line (fixed: checkPrograms), and claude was started from inside a Claude session (inherited env, every Write denied).
+- Second real run from the user's own Terminal (orch-practice): plan -> y -> claude t1 + agy t2 in parallel -> cross-review PASS/PASS, checks pass -> merge gate. v1 engine flow confirmed.
+- Not done yet: real Google usage-cap path; Windows CI (fake agents are sh scripts); step 4 app screens.
+- `feat/app-screens` (from feat/app-shell + feat/engine): IPC bridge, goal box, plan approval in two lanes (Claude / agy), live board with cross-review badges, between-waves merge prompt, review and merge screen. 5 Playwright Electron tests with fake agents, green on Linux and macOS CI. `npm run app` opens it.
+- `feat/usage-meters` (from feat/app-screens): engine `usage.ts` reads `agy usage --json` (Gemini 5-hour and weekly quota left, refill time) and sums this repo's claude run files (runs, tokens, list-price cost). The app shows them in a bottom gauge strip that refreshes every minute and after each job. 59 engine tests, 7 Playwright tests.
+- Pixel-office live view (same branch, `feat/usage-meters`): while a run is going, a Board/Office switch shows Claude and agy as pixel characters at their desks. Each desk's mood (waiting, working, reviewing, fixing, on hold, done) comes from engine events (`desks.ts` reducer). Stepped CSS animations on transform/opacity only, off under reduced motion. 9 Playwright tests, including both desks working at once and agy on hold at its cap while Claude keeps working.
+- Mac packaging: electron-builder makes an ad-hoc signed (no Apple account) .dmg for arm64 and x64. The `mac-build` CI job on macOS uploads them as the `orchestrator-mac` artifact. Apple signing and notarization wait until launch (the person chose unsigned for now).

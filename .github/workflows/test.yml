@@ -1,0 +1,55 @@
+name: test
+on:
+  push:
+  pull_request:
+jobs:
+  engine:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx tsc -p packages/engine/tsconfig.json --noEmit
+      - run: npm test
+  app:
+    needs: engine
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build -w @orchestrator/engine
+      - run: npm run typecheck -w @orchestrator/app
+      - run: npm run build -w @orchestrator/app
+      - name: End-to-end (Linux needs a virtual screen)
+        working-directory: packages/app
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npx playwright test
+  mac-build:
+    # Ad-hoc signed (no Apple account) .dmg for testers, arm64 and x64. Apple Silicon refuses to run unsigned apps; people still open it the first time with right-click > Open.
+    needs: app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build -w @orchestrator/engine
+      - run: npm run dist:mac -w @orchestrator/app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orchestrator-mac
+          path: packages/app/release/*.dmg
+          if-no-files-found: error

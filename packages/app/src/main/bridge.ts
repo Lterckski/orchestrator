@@ -1,0 +1,84 @@
+import { ipcMain, type WebContents } from 'electron';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { makePlan, runAll, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, type Plan, type EngineEvent } from '@orchestrator/engine';
+
+type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
+  try {
+    return { ok: true, value: await f() };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+};
+
+/** Engine calls the renderer may make. Plan approval and merge approval both come from the user's clicks. */
+export function registerEngine(): void {
+  const gates = new Map<number, (yes: boolean) => void>();
+  let gateId = 0;
+  // The plan the user approved lives here, in main. The renderer only names the repo,
+  // so it can't swap in other jobs or done-checks (which run as shell commands).
+  const plans = new Map<string, Plan>();
+  const key = (dir: string) => (existsSync(dir) ? realpathSync(dir) : dir); // /tmp vs /private/tmp on macOS
+  const planFor = (dir: string) => {
+    const p = plans.get(key(dir));
+    if (!p) throw new Error('No plan for this project. Make a plan first.');
+    return p;
+  };
+
+  ipcMain.handle('repo:check', (_e, dir: string) => wrap(() => preflight(dir)));
+  ipcMain.handle('plan:make', (_e, dir: string, goal: string) =>
+    wrap(async () => {
+      const plan = await makePlan(dir, goal);
+      plans.set(key(dir), plan);
+      return plan;
+    }),
+  );
+
+  ipcMain.handle('run:start', (e, dir: string) => {
+    const ui: WebContents = e.sender;
+    const send = (ev: EngineEvent) => !ui.isDestroyed() && ui.send('engine:event', ev);
+    return wrap(() => {
+      const plan = planFor(dir);
+      return runAll(dir, plan, {
+        onEvent: (ev) => {
+          send(ev);
+          if (ev.type === 'status' && !ui.isDestroyed()) ui.send('plan:update', plan);
+        },
+        approveMergeBetweenWaves: (ids) =>
+          new Promise<boolean>((resolve) => {
+            const id = ++gateId;
+            gates.set(id, resolve);
+            ui.send('gate:between', { id, ids });
+          }),
+      });
+    });
+  });
+
+  ipcMain.handle('gate:answer', (_e, id: number, yes: boolean) => {
+    gates.get(id)?.(yes);
+    gates.delete(id);
+  });
+
+  ipcMain.handle('merge', (_e, dir: string, ids: string[]) =>
+    wrap(async () => {
+      const plan = planFor(dir);
+      await mergeApproved(dir, plan, ids);
+      return plan;
+    }),
+  );
+
+  ipcMain.handle('review:read', (_e, repo: string, id: string) => {
+    if (!/^t\d+$/.test(id)) return '';
+    const f = join(stateDirOf(repo), 'reviews', `${id}.md`);
+    return existsSync(f) ? readFileSync(f, 'utf8') : '';
+  });
+
+  // Meters. `agy usage` costs no quota; claude usage is summed from this repo's saved run files.
+  ipcMain.handle('usage:read', async (_e, repo: string | null) => ({
+    agy: await agyUsage(),
+    claude: repo ? claudeRunUsage(stateDirOf(repo)) : null,
+  }));
+
+  ipcMain.handle('ledger:read', (_e, repo: string) => readLedger(stateDirOf(repo)));
+}

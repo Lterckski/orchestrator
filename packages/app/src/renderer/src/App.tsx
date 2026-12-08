@@ -1,0 +1,256 @@
+import { useEffect, useMemo, useReducer, useState } from 'react';
+import type { Plan, EngineEvent, Owner, Subtask } from '@orchestrator/engine';
+import type { RepoInfo } from '../../preload/index';
+import { Lanes } from './Lanes';
+import { MergeScreen } from './MergeScreen';
+import { Meters } from './Meters';
+import { Office } from './Office';
+import { deskReducer, emptyDesks } from './desks';
+
+type Stage = 'start' | 'planning' | 'plan' | 'running' | 'merge' | 'done';
+
+export function App() {
+  const api = window.orchestrator;
+  const [repo, setRepo] = useState<RepoInfo | null>(null);
+  const [repoError, setRepoError] = useState('');
+  const [goal, setGoal] = useState('');
+  const [stage, setStage] = useState<Stage>('start');
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [error, setError] = useState('');
+  const [activity, setActivity] = useState<Record<string, string>>({});
+  const [notices, setNotices] = useState<string[]>([]);
+  const [gate, setGate] = useState<{ id: number; ids: string[] } | null>(null);
+  const [merged, setMerged] = useState<string[]>([]);
+  const [desks, deskEvent] = useReducer(deskReducer, undefined, emptyDesks);
+  const [view, setView] = useState<'board' | 'office'>(() => (localStorage.getItem('view') === 'office' ? 'office' : 'board'));
+  const pickView = (v: 'board' | 'office') => (setView(v), localStorage.setItem('view', v));
+
+  useEffect(() => {
+    const offs = [
+      api.onPlan((p) => setPlan(p)),
+      api.onGate((g) => setGate(g)),
+      api.onEvent((e: EngineEvent) => {
+        deskEvent(e);
+        if (e.type === 'held') setNotices((n) => [...n, e.reason]);
+        if (e.type === 'agent-start') setActivity((a) => ({ ...a, [e.id]: `${e.agent} ${e.kind === 'task' ? 'working' : e.kind === 'fix' ? 'fixing review points' : 'reviewing'}` }));
+        if (e.type === 'agent-end') setActivity((a) => ({ ...a, [e.id]: `${e.agent} ${e.kind} ${e.outcome}${e.verdict ? ` · ${e.verdict}` : ''}` }));
+      }),
+    ];
+    return () => offs.forEach((off) => off());
+  }, [api]);
+
+  async function choose() {
+    const dir = await api.chooseRepo();
+    if (!dir) return;
+    const r = await api.checkRepo(dir);
+    if (r.ok) {
+      setRepo(r.value);
+      setRepoError('');
+    } else {
+      setRepo(null);
+      setRepoError(r.error);
+    }
+  }
+
+  async function makePlan() {
+    if (!repo || !goal.trim()) return;
+    setStage('planning');
+    setError('');
+    const r = await api.makePlan(repo.repo, goal.trim());
+    if (r.ok) {
+      setPlan(r.value);
+      setStage('plan');
+    } else {
+      setError(r.error);
+      setStage('start');
+    }
+  }
+
+  async function start() {
+    if (!repo || !plan) return;
+    setStage('running');
+    deskEvent('reset');
+    const r = await api.startRun(repo.repo);
+    if (r.ok) setPlan(r.value);
+    else setError(r.error);
+    setStage('merge');
+  }
+
+  async function merge(ids: string[]) {
+    if (!repo || !plan) return;
+    if (ids.length) {
+      const r = await api.merge(repo.repo, ids);
+      if (!r.ok) return setError(r.error);
+      setPlan(r.value);
+    }
+    setMerged(ids);
+    setStage('done');
+  }
+
+  function reset() {
+    setStage('start');
+    setPlan(null);
+    setGoal('');
+    setActivity({});
+    setNotices([]);
+    setMerged([]);
+    setError('');
+    if (repo) api.checkRepo(repo.repo).then((r) => r.ok && setRepo(r.value));
+  }
+
+  const counts = useMemo(() => {
+    const c: Record<Owner, number> = { claude: 0, agy: 0 };
+    plan?.subtasks.forEach((s: Subtask) => c[s.owner]++);
+    return c;
+  }, [plan]);
+
+  return (
+    <div className="desk">
+      <header className="bar">
+        <span className="mark" aria-hidden>
+          <i className="dot claude" />
+          <i className="dot agy" />
+        </span>
+        <span className="name">Orchestrator</span>
+        {repo && (
+          <button className="repo" onClick={choose} title="Choose another project" disabled={stage === 'running' || stage === 'planning'}>
+            {repo.repo.split('/').pop()} <span className="faint">· {repo.base}</span>
+          </button>
+        )}
+        <ol className="steps" aria-label="Progress">
+          {(['Goal', 'Plan', 'Run', 'Merge'] as const).map((label, i) => {
+            const at = { start: 0, planning: 0, plan: 1, running: 2, merge: 3, done: 4 }[stage];
+            return (
+              <li key={label} className={i < at ? 'past' : i === at ? 'now' : ''}>
+                {label}
+              </li>
+            );
+          })}
+        </ol>
+      </header>
+
+      {error && (
+        <p className="alert" role="alert" data-testid="error">
+          {error}
+        </p>
+      )}
+
+      {(stage === 'start' || stage === 'planning') && (
+        <main className="goal">
+          {!repo ? (
+            <section className="intro">
+              <h1>Two agents, one goal.</h1>
+              <p>
+                Claude Code and Antigravity work side by side in separate copies of your project, then review each other. Nothing runs until you approve
+                the plan, and nothing merges until you say so.
+              </p>
+              <button className="primary" onClick={choose}>
+                Choose project folder
+              </button>
+              {repoError && (
+                <p className="alert inline" data-testid="repo-status">
+                  {repoError}
+                </p>
+              )}
+            </section>
+          ) : (
+            <section className="compose">
+              <p className="ready" data-testid="repo-status">
+                Ready: <code>{repo.repo}</code> on <code>{repo.base}</code> @ {repo.baseSha.slice(0, 7)}
+              </p>
+              <label htmlFor="goal">What should get done?</label>
+              <textarea
+                id="goal"
+                rows={4}
+                value={goal}
+                placeholder="Add a settings page with a dark mode toggle, and tests for it"
+                onChange={(e) => setGoal(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && makePlan()}
+                disabled={stage === 'planning'}
+              />
+              <div className="row">
+                <span className="faint">Claude plans it read-only first. ⌘↵</span>
+                <button className="primary" onClick={makePlan} disabled={!goal.trim() || stage === 'planning'}>
+                  {stage === 'planning' ? 'Planning…' : 'Make a plan'}
+                </button>
+              </div>
+            </section>
+          )}
+        </main>
+      )}
+
+      {plan && stage === 'plan' && (
+        <main className="stage">
+          <div className="stage-head">
+            <div>
+              <h2>{plan.goal}</h2>
+              <p className="faint">
+                {plan.subtasks.length} jobs · Claude {counts.claude} · agy {counts.agy} · each one is reviewed by the other side
+              </p>
+            </div>
+            <div className="actions">
+              <button onClick={reset}>Cancel</button>
+              <button className="primary" onClick={start}>
+                Approve and start
+              </button>
+            </div>
+          </div>
+          <Lanes plan={plan} activity={{}} />
+        </main>
+      )}
+
+      {plan && stage === 'running' && (
+        <main className="stage">
+          <div className="stage-head">
+            <div>
+              <h2>{plan.goal}</h2>
+              <p className="faint live">Running side by side…</p>
+            </div>
+            <div className="view-switch" role="group" aria-label="View">
+              <button aria-pressed={view === 'board'} onClick={() => pickView('board')}>
+                Board
+              </button>
+              <button aria-pressed={view === 'office'} onClick={() => pickView('office')}>
+                Office
+              </button>
+            </div>
+          </div>
+          {notices.map((n) => (
+            <p key={n} className="alert warn">
+              {n}
+            </p>
+          ))}
+          {view === 'office' ? <Office desks={desks} /> : <Lanes plan={plan} activity={activity} />}
+          {gate && (
+            <div className="gate" role="dialog" aria-label="Merge before the next wave">
+              <p>
+                The next jobs build on <b>{gate.ids.join(', ')}</b>. Merge {gate.ids.length > 1 ? 'them' : 'it'} into <code>{plan.base}</code> now so they can start?
+              </p>
+              <div className="actions">
+                <button onClick={() => (api.answerGate(gate.id, false), setGate(null))}>Stop here</button>
+                <button className="primary" onClick={() => (api.answerGate(gate.id, true), setGate(null))}>
+                  Merge and continue
+                </button>
+              </div>
+            </div>
+          )}
+        </main>
+      )}
+
+      {plan && repo && stage === 'merge' && <MergeScreen repo={repo.repo} plan={plan} onMerge={merge} />}
+
+      {plan && stage === 'done' && (
+        <main className="goal">
+          <section className="intro">
+            <h1 data-testid="done">{merged.length ? `Merged ${merged.join(', ')} into ${plan.base}.` : 'Nothing was merged.'}</h1>
+            <p>{merged.length ? 'Nothing was pushed. Push from your own Terminal when you are happy with it.' : 'The work stays on the orch/<id> branches.'}</p>
+            <button className="primary" onClick={reset}>
+              New goal
+            </button>
+          </section>
+        </main>
+      )}
+      <Meters repo={repo?.repo ?? null} />
+    </div>
+  );
+}

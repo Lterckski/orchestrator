@@ -1,0 +1,12 @@
+{
+  "name": "orchestrator-monorepo",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "npm test --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "app": "npm run build -w @orchestrator/engine && npm run dev -w @orchestrator/app"
+  }
+}
