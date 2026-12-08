@@ -4,7 +4,7 @@ Thanks for helping. This file covers how to get the code running, how the tests 
 
 ## Setup
 
-You need Node 22 or newer and git.
+You need Node 20 or newer and git.
 
 ```sh
 git clone https://github.com/Lterckski/orchestrator.git
