@@ -1,53 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makePlan, runAll, mergeApproved, loadPlan, type EngineEvent } from '../src/orchestrate.js';
 import { readLedger } from '../src/ledger.js';
-import { fakeBin, tempDir } from './fakes.js';
-
-// Fake agents. Plan mode = review (or planning, for claude). Otherwise do the task:
-// create "<id>.txt" written by the agent, and HANDOFF.md. Behaviour knobs are files in the bin folder.
-const common = (name: string, planFlag: string, wrap: (text: string) => string) => `
-bins=$(dirname "$0")
-prompt="$2"
-id=$(printf '%s' "$prompt" | sed -n 's/^Task \\(t[0-9]*\\):.*/\\1/p' | head -1)
-case "$*" in
-  *"${planFlag}"*)
-    if printf '%s' "$prompt" | grep -q 'You are planning'; then cat "$bins/plan.response"; exit 0; fi
-    n=$(cat "$bins/${name}.reviews" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$bins/${name}.reviews"
-    v=PASS; [ -f "$bins/${name}.changes-once" ] && [ $n = 1 ] && v=CHANGES
-    printf '%s' '${wrap('VERDICT: VV')}' | sed "s/VV/$v/"; exit 0;;
-esac
-[ -f "$bins/${name}.cap" ] && { echo "RESOURCE_EXHAUSTED: quota" >&2; exit 1; }
-echo ${name} >> "$id.txt"
-echo "did $id" > HANDOFF.md
-echo $id >> "$bins/${name}.done"
-printf '%s' '${wrap('done')}'
-`;
-const claudeBody = common('claude', '--permission-mode plan', (t) => `{"type":"result","subtype":"success","is_error":false,"result":"${t}"}`);
-const agyBody = common('agy', '--mode plan', (t) => `{"status":"SUCCESS","response":"${t}"}`);
-
-function setup(subtasks: object[]) {
-  const repo = tempDir('repo-');
-  const g = (...a: string[]) => execFileSync('git', a, { cwd: repo });
-  g('init', '-q', '-b', 'main');
-  g('config', 'user.email', 't@t');
-  g('config', 'user.name', 't');
-  writeFileSync(join(repo, 'README.md'), 'hi\n');
-  g('add', '.');
-  g('commit', '-q', '-m', 'init');
-  const bins = tempDir('bins-');
-  const planText = '```json\n' + JSON.stringify({ goal: 'g', subtasks }) + '\n```';
-  writeFileSync(join(bins, 'plan.response'), JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: planText }));
-  const opts = { claudeBin: fakeBin(bins, 'claude', claudeBody), agyBin: fakeBin(bins, 'agy', agyBody) };
-  return { repo, bins, opts };
-}
-
-const two = [
-  { id: 't1', title: 'one', owner: 'claude', files: ['t1.txt'], dependsOn: [], doneCheck: 'test -f t1.txt' },
-  { id: 't2', title: 'two', owner: 'agy', files: ['t2.txt'], dependsOn: [], doneCheck: null },
-];
+import { setup, two } from './agents.js';
 
 describe('orchestrate', () => {
   it('plans without starting any job', async () => {
