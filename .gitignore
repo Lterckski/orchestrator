@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+out/
+build/
+release/
+*.tsbuildinfo
+
+# Electron packaging
+*.dmg
+*.app/
+
+# Test output
+coverage/
+test-results/
+playwright-report/
+
+# Orchestrator run folders
+orchestrator/
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Logs and OS files
+*.log
+npm-debug.log*
+.DS_Store
