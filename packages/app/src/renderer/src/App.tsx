@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useReducer, useState } from 'react';
 import type { Plan, EngineEvent, Owner, Subtask } from '@orchestrator/engine';
 import type { RepoInfo } from '../../preload/index';
 import { Lanes } from './Lanes';
 import { MergeScreen } from './MergeScreen';
 import { Meters } from './Meters';
+import { Office } from './Office';
+import { deskReducer, emptyDesks } from './office';
 
 type Stage = 'start' | 'planning' | 'plan' | 'running' | 'merge' | 'done';
 
@@ -19,12 +21,16 @@ export function App() {
   const [notices, setNotices] = useState<string[]>([]);
   const [gate, setGate] = useState<{ id: number; ids: string[] } | null>(null);
   const [merged, setMerged] = useState<string[]>([]);
+  const [desks, deskEvent] = useReducer(deskReducer, undefined, emptyDesks);
+  const [view, setView] = useState<'board' | 'office'>(() => (localStorage.getItem('view') === 'office' ? 'office' : 'board'));
+  const pickView = (v: 'board' | 'office') => (setView(v), localStorage.setItem('view', v));
 
   useEffect(() => {
     const offs = [
       api.onPlan((p) => setPlan(p)),
       api.onGate((g) => setGate(g)),
       api.onEvent((e: EngineEvent) => {
+        deskEvent(e);
         if (e.type === 'held') setNotices((n) => [...n, e.reason]);
         if (e.type === 'agent-start') setActivity((a) => ({ ...a, [e.id]: `${e.agent} ${e.kind === 'task' ? 'working' : e.kind === 'fix' ? 'fixing review points' : 'reviewing'}` }));
         if (e.type === 'agent-end') setActivity((a) => ({ ...a, [e.id]: `${e.agent} ${e.kind} ${e.outcome}${e.verdict ? ` · ${e.verdict}` : ''}` }));
@@ -63,6 +69,7 @@ export function App() {
   async function start() {
     if (!repo || !plan) return;
     setStage('running');
+    deskEvent('reset');
     const r = await api.startRun(repo.repo, plan);
     if (r.ok) setPlan(r.value);
     else setError(r.error);
@@ -199,13 +206,21 @@ export function App() {
               <h2>{plan.goal}</h2>
               <p className="faint live">Running side by side…</p>
             </div>
+            <div className="view-switch" role="group" aria-label="View">
+              <button aria-pressed={view === 'board'} onClick={() => pickView('board')}>
+                Board
+              </button>
+              <button aria-pressed={view === 'office'} onClick={() => pickView('office')}>
+                Office
+              </button>
+            </div>
           </div>
           {notices.map((n) => (
             <p key={n} className="alert warn">
               {n}
             </p>
           ))}
-          <Lanes plan={plan} activity={activity} />
+          {view === 'office' ? <Office desks={desks} /> : <Lanes plan={plan} activity={activity} />}
           {gate && (
             <div className="gate" role="dialog" aria-label="Merge before the next wave">
               <p>
