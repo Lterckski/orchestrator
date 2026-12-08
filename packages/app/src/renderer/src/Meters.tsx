@@ -72,11 +72,11 @@ export function Meters({ repo }: { repo: string | null }) {
           <span className="faint">No Claude runs in this project yet</span>
         ) : (
           <>
-            <span className="num">{claude.runs} runs</span>
+            <span className="num">{claude.runs} {claude.runs === 1 ? 'run' : 'runs'}</span>
             {claude.inputTokens + claude.outputTokens > 0 && <span className="faint">· {tokens(claude.inputTokens + claude.outputTokens)} tokens</span>}
-            <span className="faint" title="What these runs would cost at API list prices. On a Pro or Max plan you are not billed this.">
+            {claude.costUsd > 0 && <span className="faint" title="What these runs would cost at API list prices. On a Pro or Max plan you are not billed this.">
               · ${claude.costUsd.toFixed(2)} at list price
-            </span>
+            </span>}
           </>
         )}
       </div>
