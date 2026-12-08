@@ -44,7 +44,7 @@ Done when: ${s.doneCheck ? `\`${s.doneCheck}\` passes` : 'a reviewer can confirm
 Rules:
 - Follow CLAUDE.md or AGENTS.md in this folder if present.
 - Change only the files listed above, and only inside this folder.
-- Do not run git, rm, curl, wget or sudo. Do not commit or push.
+- Commands: you may run read-only ones (ls, cat, head, tail, grep, find, wc, pwd)${s.doneCheck ? ` and \`${s.doneCheck}\`` : ''}. Any other command is refused and ends your job, so don't try git, rm, curl, wget, sudo or installs. Do not commit or push.
 - Do the work yourself. Do not start other agents or sessions.
 - Stop when the task is done${s.doneCheck ? ` and \`${s.doneCheck}\` passes` : ''}. Do not add features that were not asked for.
 
