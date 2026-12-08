@@ -57,6 +57,8 @@ export async function main(argv: string[], io: Io, opts: EngineOptions = {}, cwd
       return cmd ? 1 : 0;
     }
     const goal = rest.join(' ').trim();
+    if (process.env.CLAUDECODE)
+      io.print('Note: this is running inside a Claude Code session. Claude jobs started from here may be refused file edits. For real runs, start orchestrator from your own Terminal.');
     io.print('Planning with Claude (read-only)...');
     const plan = await makePlan(cwd, goal, opts);
     io.print(renderPlanMd(plan));
