@@ -16,3 +16,21 @@ jobs:
       - run: npm ci
       - run: npx tsc -p packages/engine/tsconfig.json --noEmit
       - run: npm test
+  app:
+    needs: engine
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build -w @orchestrator/engine
+      - run: npm run typecheck -w @orchestrator/app
+      - run: npm run build -w @orchestrator/app
+      - name: End-to-end (Linux needs a virtual screen)
+        working-directory: packages/app
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npx playwright test
