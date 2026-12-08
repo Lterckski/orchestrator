@@ -7,3 +7,4 @@
 - First real run on the Mac failed on permissions: agy allow rule took the whole check line (fixed: checkPrograms), and claude was started from inside a Claude session (inherited env, every Write denied).
 - Second real run from the user's own Terminal (orch-practice): plan -> y -> claude t1 + agy t2 in parallel -> cross-review PASS/PASS, checks pass -> merge gate. v1 engine flow confirmed.
 - Not done yet: real Google usage-cap path; Windows CI (fake agents are sh scripts); step 4 app screens.
+- `feat/app-screens` (from feat/app-shell + feat/engine): IPC bridge, goal box, plan approval in two lanes (Claude / agy), live board with cross-review badges, between-waves merge prompt, review and merge screen. 5 Playwright Electron tests with fake agents, green on Linux and macOS CI. `npm run app` opens it.

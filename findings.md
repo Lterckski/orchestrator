@@ -13,3 +13,4 @@
 - 2026-12-08 real run on the Mac (claude 2.1.339, agy 1.5.25): `claude -p --permission-mode acceptEdits` started from *inside* a Claude Code session (Remote Control) had every Write denied, even in a fresh worktree outside the repo. The child inherits the parent session's CLAUDE_CODE_* variables. Not yet confirmed from a plain Terminal. The CLI now warns when CLAUDECODE is set.
 - agy's allow rule needs program names, not the whole done-check line: `command(grep -q 'x' f)` didn't match. Fixed with checkPrograms().
 - `npm link` fails on that Mac (/usr/local owned by root). Run the CLI by its path or use an alias.
+- Electron 45 downloads its binary on first launch; parallel Playwright workers raced on it (spawn ETXTBSY) in CI. App tests run with one worker.
