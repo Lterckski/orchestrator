@@ -1,5 +1,5 @@
 import type { Owner } from '@orchestrator/engine';
-import type { Desk, Desks, Mood } from './office';
+import type { Desk, Desks, Mood } from './desks';
 
 const NAMES: Record<Owner, string> = { claude: 'Claude Code', agy: 'Antigravity' };
 const SAY: Record<Mood, string> = {

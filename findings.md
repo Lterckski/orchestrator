@@ -16,3 +16,4 @@
 - Electron 45 downloads its binary on first launch; parallel Playwright workers raced on it (spawn ETXTBSY) in CI. App tests run with one worker.
 - `agy usage --json` (agy 1.5.25) reports `command.data.groups[].buckets[]` with `window` ("5h"/"weekly"), `remaining_fraction` and `reset_time` (1970 = not used yet). It uses no quota. Claude Code has no quota command; its `-p` JSON has `usage` and `total_cost_usd` (API list price, not a Pro bill), so the Claude meter shows what this project's runs used, not what's left.
 - Electron 45's npm package has no install script: it downloads its binary the first time `require('electron')` runs (e.g. `electron-vite dev`). npm 11's allow-scripts warning is about esbuild and fsevents only. Opening `Electron.app` directly needs that first download.
+- macOS file systems ignore case: `office.ts` and `Office.tsx` in one folder broke the macOS typecheck (TS1261) while Linux passed. Keep file names unique ignoring case.

@@ -5,7 +5,7 @@ import { Lanes } from './Lanes';
 import { MergeScreen } from './MergeScreen';
 import { Meters } from './Meters';
 import { Office } from './Office';
-import { deskReducer, emptyDesks } from './office';
+import { deskReducer, emptyDesks } from './desks';
 
 type Stage = 'start' | 'planning' | 'plan' | 'running' | 'merge' | 'done';
 
