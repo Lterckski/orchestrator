@@ -1,6 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { join } from 'node:path';
 import { registerEngine } from './bridge';
+import { fixPath } from './path';
+
+fixPath();
 
 function createWindow(): void {
   const win = new BrowserWindow({
