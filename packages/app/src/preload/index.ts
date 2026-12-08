@@ -1,7 +1,8 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { Plan, EngineEvent, LedgerEntry } from '@orchestrator/engine';
+import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage } from '@orchestrator/engine';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+export type Usage = { agy: QuotaBucket[]; claude: ClaudeUsage | null };
 export type RepoInfo = { repo: string; base: string; baseSha: string };
 
 function on<T>(channel: string, cb: (v: T) => void): () => void {
@@ -19,6 +20,7 @@ const api = {
   merge: (dir: string, plan: Plan, ids: string[]): Promise<Result<Plan>> => ipcRenderer.invoke('merge', dir, plan, ids),
   readReview: (repo: string, id: string): Promise<string> => ipcRenderer.invoke('review:read', repo, id),
   readLedger: (repo: string): Promise<LedgerEntry[]> => ipcRenderer.invoke('ledger:read', repo),
+  readUsage: (repo: string | null): Promise<Usage> => ipcRenderer.invoke('usage:read', repo),
   onEvent: (cb: (e: EngineEvent) => void) => on('engine:event', cb),
   onPlan: (cb: (p: Plan) => void) => on('plan:update', cb),
   onGate: (cb: (g: { id: number; ids: string[] }) => void) => on('gate:between', cb),

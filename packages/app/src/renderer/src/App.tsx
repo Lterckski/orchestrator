@@ -3,6 +3,7 @@ import type { Plan, EngineEvent, Owner, Subtask } from '@orchestrator/engine';
 import type { RepoInfo } from '../../preload/index';
 import { Lanes } from './Lanes';
 import { MergeScreen } from './MergeScreen';
+import { Meters } from './Meters';
 
 type Stage = 'start' | 'planning' | 'plan' | 'running' | 'merge' | 'done';
 
@@ -234,6 +235,7 @@ export function App() {
           </section>
         </main>
       )}
+      <Meters repo={repo?.repo ?? null} />
     </div>
   );
 }

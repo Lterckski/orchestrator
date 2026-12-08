@@ -1,7 +1,7 @@
 import { ipcMain, type WebContents } from 'electron';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { makePlan, runAll, mergeApproved, preflight, readLedger, stateDirOf, type Plan, type EngineEvent } from '@orchestrator/engine';
+import { makePlan, runAll, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, type Plan, type EngineEvent } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -50,6 +50,12 @@ export function registerEngine(): void {
     const f = join(stateDirOf(repo), 'reviews', `${id}.md`);
     return existsSync(f) ? readFileSync(f, 'utf8') : '';
   });
+
+  // Meters. `agy usage` costs no quota; claude usage is summed from this repo's saved run files.
+  ipcMain.handle('usage:read', async (_e, repo: string | null) => ({
+    agy: await agyUsage(),
+    claude: repo ? claudeRunUsage(stateDirOf(repo)) : null,
+  }));
 
   ipcMain.handle('ledger:read', (_e, repo: string) => readLedger(stateDirOf(repo)));
 }

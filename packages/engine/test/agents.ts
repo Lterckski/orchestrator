@@ -7,6 +7,7 @@ import { fakeBin, tempDir } from './fakes.js';
 // create "<id>.txt" written by the agent, and HANDOFF.md. Behaviour knobs are files in the bin folder.
 const common = (name: string, planFlag: string, wrap: (text: string) => string) => `
 bins=$(dirname "$0")
+[ "$1" = usage ] && { cat "$bins/${name}.usage" 2>/dev/null || exit 1; exit 0; }
 prompt="$2"
 id=$(printf '%s' "$prompt" | sed -n 's/^Task \\(t[0-9]*\\):.*/\\1/p' | head -1)
 case "$*" in
@@ -26,7 +27,7 @@ echo "did $id" > HANDOFF.md
 echo $id >> "$bins/${name}.done"
 printf '%s' '${wrap('done')}'
 `;
-const claudeBody = common('claude', '--permission-mode plan', (t) => `{"type":"result","subtype":"success","is_error":false,"result":"${t}"}`);
+const claudeBody = common('claude', '--permission-mode plan', (t) => `{"type":"result","subtype":"success","is_error":false,"result":"${t}","total_cost_usd":0.25}`);
 const agyBody = common('agy', '--mode plan', (t) => `{"status":"SUCCESS","response":"${t}"}`);
 
 export function setup(subtasks: object[]) {
