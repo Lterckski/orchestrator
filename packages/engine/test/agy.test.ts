@@ -1,0 +1,76 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { runAgy } from '../src/agy.js';
+import { readLedger } from '../src/ledger.js';
+import { fakeBin, tempDir } from './fakes.js';
+
+const ok = `echo '{"status":"SUCCESS","response":"hi"}'`;
+
+function setup(body: string) {
+  const dir = tempDir();
+  const bin = fakeBin(dir, 'agy', body);
+  const state = join(dir, 'state');
+  const args = () => readFileSync(join(dir, 'agy.args'), 'utf8').split('\n');
+  return { dir, bin, state, args };
+}
+
+describe('runAgy', () => {
+  it('runs a task in the worktree in accept-edits mode and reports done', async () => {
+    const { dir, bin, state, args } = setup(ok);
+    const r = await runAgy({ id: 't1', worktree: dir, prompt: 'do it', stateDir: state, kind: 'task', bin });
+    expect(r.outcome).toBe('done');
+    expect(r.response).toBe('hi');
+    expect(readFileSync(join(dir, 'agy.cwd'), 'utf8').trim()).toBe(realpathSync(dir));
+    const a = args();
+    expect(a.slice(0, 6)).toEqual(['-p', 'do it', '--output-format', 'json', '--mode', 'accept-edits']);
+  });
+
+  it('runs reviews read-only in plan mode', async () => {
+    const { dir, bin, state, args } = setup(ok);
+    await runAgy({ id: 't1', worktree: dir, prompt: 'review', stateDir: state, kind: 'review', bin });
+    expect(args()[args().indexOf('--mode') + 1]).toBe('plan');
+  });
+
+  it('always denies git, rm, sudo, curl and wget, and allows the done-check only for tasks', async () => {
+    const { dir, bin, state, args } = setup(ok);
+    await runAgy({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin, allowCommand: 'npm test' });
+    const settings = JSON.parse(args()[args().indexOf('--settings') + 1]);
+    expect(settings.permissions.deny).toEqual(
+      ['git', 'rm', 'sudo', 'curl', 'wget'].map((c) => `command(${c})`),
+    );
+    expect(settings.permissions.allow).toContain('command(npm test)');
+    await runAgy({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'review', bin, allowCommand: 'npm test' });
+    const review = JSON.parse(args()[args().indexOf('--settings') + 1]);
+    expect(review.permissions.allow).not.toContain('command(npm test)');
+  });
+
+  it('reports the Google usage cap as cap', async () => {
+    const { dir, bin, state } = setup(`echo '{"status":"ERROR","error":"RESOURCE_EXHAUSTED: quota"}'; exit 1`);
+    const r = await runAgy({ id: 't2', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
+    expect(r.outcome).toBe('cap');
+  });
+
+  it('treats SUCCESS with an empty answer as a failure, and notes a refused command', async () => {
+    const { dir, bin, state } = setup(`echo '{"status":"SUCCESS","response":""}'; echo "tool auto-denied" >&2`);
+    const r = await runAgy({ id: 't4', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
+    expect(r.outcome).toBe('failed');
+    expect(r.status).toBe('EMPTY');
+    expect(r.denied).toBe(true);
+  });
+
+  it('reports other errors, and a missing agy, as failed', async () => {
+    const { dir, bin, state } = setup(`echo boom >&2; exit 1`);
+    expect((await runAgy({ id: 't3', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin })).outcome).toBe('failed');
+    const missing = await runAgy({ id: 't5', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin: join(dir, 'nope') });
+    expect(missing.outcome).toBe('failed');
+  });
+
+  it('saves the raw output and logs one ledger line per run', async () => {
+    const { dir, bin, state } = setup(ok);
+    await runAgy({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
+    expect(readFileSync(join(state, 'runs', 't1.task.json'), 'utf8')).toContain('SUCCESS');
+    const [entry] = readLedger(state);
+    expect(entry).toMatchObject({ id: 't1', agent: 'agy', kind: 'task', outcome: 'done', cap_hit: false, agy_status: 'SUCCESS' });
+  });
+});

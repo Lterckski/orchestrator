@@ -1,0 +1,78 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { runProcess } from './proc.js';
+import { appendLedger } from './ledger.js';
+import { CAP_PATTERN, DENIED_COMMANDS, type AgentResult } from './types.js';
+
+export interface AgyRun {
+  id: string;
+  worktree: string;
+  prompt: string;
+  stateDir: string;
+  kind: 'task' | 'review';
+  /** The done-check command agy may run (tasks only), e.g. "npm test". */
+  allowCommand?: string;
+  bin?: string;
+  timeoutMs?: number;
+}
+
+const READ_ONLY = ['ls', 'cat', 'head', 'tail', 'grep', 'find', 'wc', 'pwd'];
+
+export function agyBin(): string {
+  return process.env.AGY_BIN || 'agy';
+}
+
+/** Per-run permissions. Passed with --settings, never saved to the user's agy settings. */
+export function agySettings(kind: 'task' | 'review', allowCommand?: string): string {
+  const allow = READ_ONLY.map((c) => `command(${c})`);
+  if (kind === 'task' && allowCommand) allow.push(`command(${allowCommand})`);
+  const deny = DENIED_COMMANDS.map((c) => `command(${c})`);
+  return JSON.stringify({ permissions: { allow, deny } });
+}
+
+/** Run one agy job headless in its worktree. Tasks may edit files there; reviews are read-only. */
+export async function runAgy(run: AgyRun): Promise<AgentResult> {
+  const bin = run.bin ?? agyBin();
+  const mode = run.kind === 'review' ? 'plan' : 'accept-edits';
+  const args = [
+    '-p', run.prompt,
+    '--output-format', 'json',
+    '--mode', mode,
+    '--settings', agySettings(run.kind, run.allowCommand),
+    '--print-timeout', '20m',
+  ];
+  const start = new Date().toISOString();
+  let r = await runProcess(bin, args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 25 * 60_000 });
+  // Fall back to the installer's default location when agy isn't on PATH.
+  if (r.code === 127 && !run.bin && !process.env.AGY_BIN) {
+    r = await runProcess(join(homedir(), '.local/bin/agy'), args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 25 * 60_000 });
+  }
+
+  let parsed: { status?: string; response?: string } = {};
+  try {
+    parsed = JSON.parse(r.stdout);
+  } catch {
+    /* not JSON: handled below */
+  }
+  let status = parsed.status ?? 'UNKNOWN';
+  const response = parsed.response ?? '';
+  // agy reports SUCCESS even when a refused command made it stop with no answer.
+  if (status === 'SUCCESS' && !response.trim()) status = 'EMPTY';
+  const denied = r.stderr.includes('auto-denied');
+
+  let outcome: AgentResult['outcome'];
+  if (r.code === 0 && status === 'SUCCESS') outcome = 'done';
+  else if (CAP_PATTERN.test(r.stdout) || CAP_PATTERN.test(r.stderr)) outcome = 'cap';
+  else outcome = 'failed';
+
+  const runs = join(run.stateDir, 'runs');
+  mkdirSync(runs, { recursive: true });
+  writeFileSync(join(runs, `${run.id}.${run.kind}.json`), r.stdout);
+  writeFileSync(join(runs, `${run.id}.${run.kind}.err`), r.stderr);
+  appendLedger(run.stateDir, {
+    id: run.id, agent: 'agy', kind: run.kind, start, end: new Date().toISOString(),
+    outcome, cap_hit: outcome === 'cap', agy_status: status, denied,
+  });
+  return { outcome, response, status, denied, rawOut: r.stdout, rawErr: r.stderr };
+}
