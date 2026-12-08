@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { newTaskFolder, slug } from '../src/tasks.js';
 import { preflight } from '../src/git.js';
@@ -30,5 +30,23 @@ describe('tasks without a project', () => {
     const b = await newTaskFolder('same', root);
     expect(a).not.toBe(b);
     expect(existsSync(join(b, '.git'))).toBe(true);
+  });
+
+  it('can commit in the task folder even when git has no global name or email', async () => {
+    const root = tempDir('tasks-');
+    const old = { g: process.env.GIT_CONFIG_GLOBAL, s: process.env.GIT_CONFIG_NOSYSTEM };
+    process.env.GIT_CONFIG_GLOBAL = '/dev/null';
+    process.env.GIT_CONFIG_NOSYSTEM = '1';
+    try {
+      const dir = await newTaskFolder('no identity', root);
+      writeFileSync(join(dir, 'x.txt'), 'x');
+      execFileSync('git', ['add', '.'], { cwd: dir });
+      execFileSync('git', ['commit', '-q', '-m', 'x'], { cwd: dir }); // throws without an identity
+    } finally {
+      if (old.g === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = old.g;
+      if (old.s === undefined) delete process.env.GIT_CONFIG_NOSYSTEM;
+      else process.env.GIT_CONFIG_NOSYSTEM = old.s;
+    }
   });
 });

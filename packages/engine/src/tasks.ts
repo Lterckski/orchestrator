@@ -35,8 +35,13 @@ export async function newTaskFolder(goal: string, root = tasksRoot()): Promise<s
     if (r.code !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr.trim()}`);
   };
   await git('init', '-q', '-b', 'main');
+  // Jobs commit here, so git needs a name and email. Use the user's own if they have one.
+  const email = await runProcess('git', ['config', 'user.email'], { cwd: dir });
+  if (email.code !== 0 || !email.stdout.trim()) {
+    await git('config', 'user.name', 'orchestrator');
+    await git('config', 'user.email', 'orchestrator@localhost');
+  }
   await git('add', 'README.md');
-  // A fixed identity for this one seed commit, so it works even without a global git config.
-  await git('-c', 'user.name=orchestrator', '-c', 'user.email=orchestrator@localhost', 'commit', '-q', '-m', 'Start task');
+  await git('commit', '-q', '-m', 'Start task');
   return dir;
 }
