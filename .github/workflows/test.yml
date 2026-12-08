@@ -34,3 +34,22 @@ jobs:
       - name: End-to-end (Linux needs a virtual screen)
         working-directory: packages/app
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npx playwright test
+  mac-build:
+    # Unsigned .dmg for testers (arm64 and x64). People open it the first time with right-click > Open.
+    needs: app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build -w @orchestrator/engine
+      - run: npm run dist:mac -w @orchestrator/app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orchestrator-mac
+          path: packages/app/release/*.dmg
+          if-no-files-found: error
