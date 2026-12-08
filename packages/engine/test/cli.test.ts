@@ -19,6 +19,18 @@ describe('cli', () => {
     expect(out.join()).toMatch(/orchestrator start/);
   });
 
+  it('warns when started inside a Claude Code session', async () => {
+    const { repo, opts } = setup(two);
+    const { i, out } = io(['n']);
+    process.env.CLAUDECODE = '1';
+    try {
+      await main(['start', 'g'], i, opts, repo);
+    } finally {
+      delete process.env.CLAUDECODE;
+    }
+    expect(out.join('\n')).toMatch(/inside a Claude Code session/);
+  });
+
   it('no at the plan gate starts nothing', async () => {
     const { repo, bins, opts } = setup(two);
     const { i, out } = io(['n']);

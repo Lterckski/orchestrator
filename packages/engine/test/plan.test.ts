@@ -64,4 +64,9 @@ describe('renderPlanMd', () => {
     expect(md).toContain('| t3 | tests | agy | test/settings.test.ts | t1 | npm test | planned |');
     expect(md).toContain('| t2 | docs | agy | README.md | - | review only | planned |');
   });
+
+  it('escapes pipes inside cells so the table keeps its columns', () => {
+    const piped = { ...raw, subtasks: [{ ...raw.subtasks[0], doneCheck: 'python3 a.py | grep -q hi' }, raw.subtasks[1]] };
+    expect(renderPlanMd(validatePlan(piped, { base: 'main', baseSha: 'abc' }).plan!)).toContain('python3 a.py \\| grep -q hi');
+  });
 });

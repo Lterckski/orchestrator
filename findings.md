@@ -10,3 +10,6 @@
 - On macOS `/tmp` is `/private/tmp`; compare real paths in tests.
 - Testing "runs side by side" by event order is timing-dependent (it failed on macOS CI). The fake agents use a start barrier instead.
 - agy has a Windows installer (`irm https://antigravity.google/cli/install.ps1 | iex`, per how2shout.com, not yet confirmed on Google's own page). The engine runs done-checks with cmd on Windows; the tests still need Windows-friendly fakes.
+- 2026-12-08 real run on the Mac (claude 2.1.339, agy 1.5.25): `claude -p --permission-mode acceptEdits` started from *inside* a Claude Code session (Remote Control) had every Write denied, even in a fresh worktree outside the repo. The child inherits the parent session's CLAUDE_CODE_* variables. Not yet confirmed from a plain Terminal. The CLI now warns when CLAUDECODE is set.
+- agy's allow rule needs program names, not the whole done-check line: `command(grep -q 'x' f)` didn't match. Fixed with checkPrograms().
+- `npm link` fails on that Mac (/usr/local owned by root). Run the CLI by its path or use an alias.

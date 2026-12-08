@@ -43,6 +43,9 @@ describe('runAgy', () => {
     await runAgy({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'review', bin, allowCommand: 'npm test' });
     const review = JSON.parse(args()[args().indexOf('--settings') + 1]);
     expect(review.permissions.allow).not.toContain('command(npm test)');
+    await runAgy({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin, allowCommand: 'python3 hello.py | grep -qi hello' });
+    const piped = JSON.parse(args()[args().indexOf('--settings') + 1]);
+    expect(piped.permissions.allow).toEqual(expect.arrayContaining(['command(python3)', 'command(grep)']));
   });
 
   it('reports the Google usage cap as cap', async () => {

@@ -27,6 +27,12 @@ describe('runClaude', () => {
     expect(a[a.indexOf('--disallowedTools') + 1]).toBe('Bash(git *),Bash(rm *),Bash(sudo *),Bash(curl *),Bash(wget *)');
   });
 
+  it('allows each program of a piped done-check', async () => {
+    const { dir, bin, state, args } = setup(ok);
+    await runClaude({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin, allowCommand: 'python3 hello.py | grep -qi hello' });
+    expect(args()[args().indexOf('--allowedTools') + 1]).toBe('Bash(python3 *),Bash(grep *)');
+  });
+
   it('runs reviews and planning read-only in plan mode', async () => {
     const { dir, bin, state, args } = setup(ok);
     await runClaude({ id: 't1', worktree: dir, prompt: 'r', stateDir: state, kind: 'review', bin, allowCommand: 'npm test' });

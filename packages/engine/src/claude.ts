@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runProcess } from './proc.js';
 import { appendLedger } from './ledger.js';
-import { CAP_PATTERN, DENIED_COMMANDS, type AgentResult, type RunKind } from './types.js';
+import { CAP_PATTERN, DENIED_COMMANDS, checkPrograms, type AgentResult, type RunKind } from './types.js';
 
 export interface ClaudeRun {
   id: string;
@@ -27,7 +27,8 @@ export async function runClaude(run: ClaudeRun): Promise<AgentResult> {
   const args = ['-p', run.prompt, '--output-format', 'json'];
   if (run.kind === 'task') {
     args.push('--permission-mode', 'acceptEdits');
-    if (run.allowCommand) args.push('--allowedTools', `Bash(${run.allowCommand} *)`);
+    const allowed = run.allowCommand ? checkPrograms(run.allowCommand) : [];
+    if (allowed.length) args.push('--allowedTools', allowed.map((p) => `Bash(${p} *)`).join(','));
   } else {
     args.push('--permission-mode', 'plan');
   }

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { runProcess } from './proc.js';
 import { appendLedger } from './ledger.js';
-import { CAP_PATTERN, DENIED_COMMANDS, type AgentResult } from './types.js';
+import { CAP_PATTERN, DENIED_COMMANDS, checkPrograms, type AgentResult } from './types.js';
 
 export interface AgyRun {
   id: string;
@@ -26,7 +26,7 @@ export function agyBin(): string {
 /** Per-run permissions. Passed with --settings, never saved to the user's agy settings. */
 export function agySettings(kind: 'task' | 'review', allowCommand?: string): string {
   const allow = READ_ONLY.map((c) => `command(${c})`);
-  if (kind === 'task' && allowCommand) allow.push(`command(${allowCommand})`);
+  if (kind === 'task' && allowCommand) for (const p of checkPrograms(allowCommand)) allow.push(`command(${p})`);
   const deny = DENIED_COMMANDS.map((c) => `command(${c})`);
   return JSON.stringify({ permissions: { allow, deny } });
 }
