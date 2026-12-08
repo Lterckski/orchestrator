@@ -1,5 +1,5 @@
 import { ipcMain, type WebContents } from 'electron';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { makePlan, runAll, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, type Plan, type EngineEvent } from '@orchestrator/engine';
 
@@ -19,8 +19,9 @@ export function registerEngine(): void {
   // The plan the user approved lives here, in main. The renderer only names the repo,
   // so it can't swap in other jobs or done-checks (which run as shell commands).
   const plans = new Map<string, Plan>();
+  const key = (dir: string) => (existsSync(dir) ? realpathSync(dir) : dir); // /tmp vs /private/tmp on macOS
   const planFor = (dir: string) => {
-    const p = plans.get(dir);
+    const p = plans.get(key(dir));
     if (!p) throw new Error('No plan for this project. Make a plan first.');
     return p;
   };
@@ -29,7 +30,7 @@ export function registerEngine(): void {
   ipcMain.handle('plan:make', (_e, dir: string, goal: string) =>
     wrap(async () => {
       const plan = await makePlan(dir, goal);
-      plans.set(dir, plan);
+      plans.set(key(dir), plan);
       return plan;
     }),
   );
