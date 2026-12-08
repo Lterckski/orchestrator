@@ -22,6 +22,7 @@ describe('orchestrate', () => {
 
   it('runs claude and agy jobs, each reviewed by the other side, and merges only when asked', async () => {
     const { repo, bins, opts } = setup(two);
+    writeFileSync(join(bins, 'barrier'), '2');
     const events: EngineEvent[] = [];
     const plan = await runAll(repo, await makePlan(repo, 'g', opts), { ...opts, onEvent: (e) => events.push(e) });
     expect(plan.subtasks.map((s) => s.status)).toEqual(['reviewed', 'reviewed']);

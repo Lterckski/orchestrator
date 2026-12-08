@@ -17,6 +17,10 @@ case "$*" in
     printf '%s' '${wrap('VERDICT: VV')}' | sed "s/VV/$v/"; exit 0;;
 esac
 [ -f "$bins/${name}.cap" ] && { echo "RESOURCE_EXHAUSTED: quota" >&2; exit 1; }
+touch "$bins/started.$id"
+# Barrier: wait (up to 5s) until N jobs have started, to prove they run side by side.
+want=$(cat "$bins/barrier" 2>/dev/null || echo 1); i=0
+while [ "$(ls "$bins" | grep -c '^started\.')" -lt "$want" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
 echo ${name} >> "$id.txt"
 echo "did $id" > HANDOFF.md
 echo $id >> "$bins/${name}.done"
