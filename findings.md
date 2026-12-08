@@ -6,3 +6,7 @@
 - Claude Code's commit co-author setting is now `attribution` (`includeCoAuthoredBy` is deprecated). https://code.claude.com/docs/en/settings-reference.md
 - `claude -p` starts in Manual mode (v2.1.302+): calls needing approval are denied. Jobs use `--permission-mode acceptEdits` plus `--allowedTools` for the done-check; reviews and planning use `plan`. `--json-schema` returns `structured_output`. https://code.claude.com/docs/en/headless.md
 - Cloud remote folder tools can't write inside `.claude/` and can't create new top-level project folders.
+- `readline/promises` `question()` fails with "readline was closed" when answers are piped in. The CLI uses its own line queue, and answers "n" once input ends.
+- On macOS `/tmp` is `/private/tmp`; compare real paths in tests.
+- Testing "runs side by side" by event order is timing-dependent (it failed on macOS CI). The fake agents use a start barrier instead.
+- agy has a Windows installer (`irm https://antigravity.google/cli/install.ps1 | iex`, per how2shout.com, not yet confirmed on Google's own page). The engine runs done-checks with cmd on Windows; the tests still need Windows-friendly fakes.
