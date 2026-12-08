@@ -35,7 +35,7 @@ jobs:
         working-directory: packages/app
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npx playwright test
   mac-build:
-    # Unsigned .dmg for testers (arm64 and x64). People open it the first time with right-click > Open.
+    # Ad-hoc signed (no Apple account) .dmg for testers, arm64 and x64. Apple Silicon refuses to run unsigned apps; people still open it the first time with right-click > Open.
     needs: app
     runs-on: macos-latest
     steps:
