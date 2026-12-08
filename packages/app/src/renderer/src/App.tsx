@@ -14,6 +14,7 @@ export function App() {
   const [repo, setRepo] = useState<RepoInfo | null>(null);
   const [repoError, setRepoError] = useState('');
   const [goal, setGoal] = useState('');
+  const [taskMode, setTaskMode] = useState(false);
   const [stage, setStage] = useState<Stage>('start');
   const [plan, setPlan] = useState<Plan | null>(null);
   const [error, setError] = useState('');
@@ -46,6 +47,7 @@ export function App() {
     if (r.ok) {
       setRepo(r.value);
       setRepoError('');
+      setTaskMode(false);
     } else {
       setRepo(null);
       setRepoError(r.error);
@@ -53,10 +55,21 @@ export function App() {
   }
 
   async function makePlan() {
-    if (!repo || !goal.trim()) return;
+    if ((!repo && !taskMode) || !goal.trim()) return;
     setStage('planning');
     setError('');
-    const r = await api.makePlan(repo.repo, goal.trim());
+    let dir = repo?.repo;
+    if (!dir) {
+      const t = await api.newTask(goal.trim());
+      if (!t.ok) {
+        setError(t.error);
+        setStage('start');
+        return;
+      }
+      setRepo(t.value);
+      dir = t.value.repo;
+    }
+    const r = await api.makePlan(dir, goal.trim());
     if (r.ok) {
       setPlan(r.value);
       setStage('plan');
@@ -95,7 +108,8 @@ export function App() {
     setNotices([]);
     setMerged([]);
     setError('');
-    if (repo) api.checkRepo(repo.repo).then((r) => r.ok && setRepo(r.value));
+    if (taskMode) setRepo(null); // each task gets its own folder
+    else if (repo) api.checkRepo(repo.repo).then((r) => r.ok && setRepo(r.value));
   }
 
   const counts = useMemo(() => {
@@ -137,16 +151,19 @@ export function App() {
 
       {(stage === 'start' || stage === 'planning') && (
         <main className="goal">
-          {!repo ? (
+          {!repo && !taskMode ? (
             <section className="intro">
               <h1>Two agents, one goal.</h1>
               <p>
                 Claude Code and Antigravity work side by side in separate copies of your project, then review each other. Nothing runs until you approve
                 the plan, and nothing merges until you say so.
               </p>
-              <button className="primary" onClick={choose}>
-                Choose project folder
-              </button>
+              <div className="choices">
+                <button className="primary" onClick={choose}>
+                  Choose project folder
+                </button>
+                <button onClick={() => (setTaskMode(true), setRepoError(''))}>Just a task</button>
+              </div>
               {repoError && (
                 <p className="alert inline" data-testid="repo-status">
                   {repoError}
@@ -155,15 +172,24 @@ export function App() {
             </section>
           ) : (
             <section className="compose">
-              <p className="ready" data-testid="repo-status">
-                Ready: <code>{repo.repo}</code> on <code>{repo.base}</code> @ {repo.baseSha.slice(0, 7)}
-              </p>
+              {repo ? (
+                <p className="ready" data-testid="repo-status">
+                  Ready: <code>{repo.repo}</code> on <code>{repo.base}</code> @ {repo.baseSha.slice(0, 7)}
+                </p>
+              ) : (
+                <p className="task-note">
+                  <button className="link" onClick={() => setTaskMode(false)} disabled={stage === 'planning'}>
+                    ← Back
+                  </button>{' '}
+                  No project needed: this runs in a new folder in <code>~/Orchestrator/tasks</code>.
+                </p>
+              )}
               <label htmlFor="goal">What should get done?</label>
               <textarea
                 id="goal"
                 rows={4}
                 value={goal}
-                placeholder="Add a settings page with a dark mode toggle, and tests for it"
+                placeholder={taskMode ? 'Write a script that renames my photos by the date they were taken' : 'Add a settings page with a dark mode toggle, and tests for it'}
                 onChange={(e) => setGoal(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && makePlan()}
                 disabled={stage === 'planning'}
@@ -243,7 +269,16 @@ export function App() {
         <main className="goal">
           <section className="intro">
             <h1 data-testid="done">{merged.length ? `Merged ${merged.join(', ')} into ${plan.base}.` : 'Nothing was merged.'}</h1>
-            <p>{merged.length ? 'Nothing was pushed. Push from your own Terminal when you are happy with it.' : 'The work stays on the orch/<id> branches.'}</p>
+            {taskMode && repo ? (
+              <p data-testid="done-where">
+                Your files are in <code>{repo.repo}</code>.{' '}
+                <button className="link" onClick={() => api.showFolder(repo.repo)}>
+                  Show in Finder
+                </button>
+              </p>
+            ) : (
+              <p>{merged.length ? 'Nothing was pushed. Push from your own Terminal when you are happy with it.' : 'The work stays on the orch/<id> branches.'}</p>
+            )}
             <button className="primary" onClick={reset}>
               New goal
             </button>

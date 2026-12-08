@@ -196,3 +196,8 @@ textarea::placeholder { color: var(--text-4); }
 @media (prefers-reduced-motion: reduce) {
   .station .code, .station .hands, .station .lens, .station .zz { animation: none !important; }
 }
+
+.choices { display: flex; gap: 8px; justify-content: center; }
+button.link { background: none; box-shadow: none; padding: 0; color: var(--agy); font-weight: 500; }
+button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
+.task-note { color: var(--text-2); font-size: 13px; }
