@@ -73,10 +73,12 @@ export function nextWave(plan: Plan): Subtask[] {
   return plan.subtasks.filter((s) => s.status === 'planned' && s.dependsOn.every((d) => merged.has(d)));
 }
 
+const cell = (t: string) => t.replace(/\|/g, '\\|');
+
 export function renderPlanMd(plan: Plan): string {
   const rows = plan.subtasks.map(
     (s) =>
-      `| ${s.id} | ${s.title} | ${s.owner} | ${s.files.join(', ')} | ${s.dependsOn.join(', ') || '-'} | ${s.doneCheck ?? 'review only'} | ${s.status} |`,
+      `| ${s.id} | ${cell(s.title)} | ${s.owner} | ${cell(s.files.join(', '))} | ${s.dependsOn.join(', ') || '-'} | ${cell(s.doneCheck ?? 'review only')} | ${s.status} |`,
   );
   return [
     `# Plan: ${plan.goal}`,
