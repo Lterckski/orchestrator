@@ -8,3 +8,4 @@
 - Second real run from the user's own Terminal (orch-practice): plan -> y -> claude t1 + agy t2 in parallel -> cross-review PASS/PASS, checks pass -> merge gate. v1 engine flow confirmed.
 - Not done yet: real Google usage-cap path; Windows CI (fake agents are sh scripts); step 4 app screens.
 - `feat/app-screens` (from feat/app-shell + feat/engine): IPC bridge, goal box, plan approval in two lanes (Claude / agy), live board with cross-review badges, between-waves merge prompt, review and merge screen. 5 Playwright Electron tests with fake agents, green on Linux and macOS CI. `npm run app` opens it.
+- `feat/usage-meters` (from feat/app-screens): engine `usage.ts` reads `agy usage --json` (Gemini 5-hour and weekly quota left, refill time) and sums this repo's claude run files (runs, tokens, list-price cost). The app shows them in a bottom gauge strip that refreshes every minute and after each job. 59 engine tests, 7 Playwright tests.
