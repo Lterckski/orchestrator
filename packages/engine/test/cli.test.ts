@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { main, type Io } from '../src/cli.js';
+import { main, lineAsker, type Io } from '../src/cli.js';
+import { PassThrough } from 'node:stream';
 import { setup, two } from './agents.js';
 
 function io(answers: string[]) {
@@ -56,5 +57,15 @@ describe('cli', () => {
     const { i, out } = io([]);
     expect(await main(['start', 'g'], i, {}, '/')).toBe(1);
     expect(out.join()).toMatch(/Stopped: .*not a git repo/);
+  });
+
+  it('reads piped answers in order and says no once input ends', async () => {
+    const input = new PassThrough();
+    const out = new PassThrough();
+    input.end('y\nt2\n');
+    const a = lineAsker(input, out);
+    expect(await a.ask('1? ')).toBe('y');
+    expect(await a.ask('2? ')).toBe('t2');
+    expect(await a.ask('3? ')).toBe('n');
   });
 });

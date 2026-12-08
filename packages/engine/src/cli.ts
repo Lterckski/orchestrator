@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createInterface } from 'node:readline/promises';
+import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -91,12 +91,37 @@ export async function main(argv: string[], io: Io, opts: EngineOptions = {}, cwd
   }
 }
 
+/**
+ * Answers from a stream, one line per question. Works for a person typing and for piped input.
+ * When input ends, every remaining question is answered "n", so nothing runs or merges by accident.
+ */
+export function lineAsker(input: NodeJS.ReadableStream, output: NodeJS.WritableStream): { ask: Io['ask']; close: () => void } {
+  const rl = createInterface({ input, terminal: false });
+  const lines: string[] = [];
+  const waiting: ((l: string) => void)[] = [];
+  let closed = false;
+  rl.on('line', (l) => (waiting.length ? waiting.shift()!(l) : lines.push(l)));
+  rl.on('close', () => {
+    closed = true;
+    while (waiting.length) waiting.shift()!('n');
+  });
+  return {
+    ask: (q) => {
+      output.write(q);
+      if (lines.length) return Promise.resolve(lines.shift()!);
+      if (closed) return Promise.resolve('n');
+      return new Promise((resolve) => waiting.push(resolve));
+    },
+    close: () => rl.close(),
+  };
+}
+
 /* c8 ignore start */
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const io: Io = { print: (t) => console.log(t), ask: (q) => rl.question(q) };
+  const asker = lineAsker(process.stdin, process.stdout);
+  const io: Io = { print: (t) => console.log(t), ask: asker.ask };
   main(process.argv.slice(2), io).then((code) => {
-    rl.close();
+    asker.close();
     process.exit(code);
   });
 }
