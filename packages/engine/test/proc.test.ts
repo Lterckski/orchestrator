@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { runProcess } from '../src/proc.js';
+import { runProcess, runShell } from '../src/proc.js';
 
 describe('runProcess', () => {
   it('returns exit code, stdout and stderr, in the given folder', async () => {
@@ -17,5 +17,11 @@ describe('runProcess', () => {
   it('kills a run that passes its timeout', async () => {
     const r = await runProcess('sh', ['-c', 'sleep 5'], { cwd: '/tmp', timeoutMs: 100 });
     expect(r.timedOut).toBe(true);
+  });
+
+  it('runs a command line through the system shell', async () => {
+    const r = await runShell('echo hi && exit 3', { cwd: '/tmp' });
+    expect(r.stdout.trim()).toBe('hi');
+    expect(r.code).toBe(3);
   });
 });

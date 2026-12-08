@@ -17,13 +17,14 @@ export function runProcess(
     let stdout = '';
     let stderr = '';
     let timedOut = false;
-    const child = spawn(bin, args, { cwd: opts.cwd, env: opts.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    const child = spawn(bin, args, { cwd: opts.cwd, env: opts.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     const timer = opts.timeoutMs
       ? setTimeout(() => {
           timedOut = true;
           // Kill the whole process group, so children of the program stop too.
           try {
-            if (child.pid) process.kill(-child.pid, 'SIGTERM');
+            if (process.platform === 'win32' || !child.pid) throw new Error('no process group');
+            process.kill(-child.pid, 'SIGTERM');
           } catch {
             child.kill('SIGTERM');
           }
@@ -40,4 +41,11 @@ export function runProcess(
       resolve({ code: code ?? 1, stdout, stderr, timedOut });
     });
   });
+}
+
+/** Run a shell command line the way the user's system does (sh on Mac/Linux, cmd on Windows). */
+export function runShell(command: string, opts: { cwd: string; timeoutMs?: number }): Promise<ProcResult> {
+  return process.platform === 'win32'
+    ? runProcess(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command], opts)
+    : runProcess('sh', ['-c', command], opts);
 }

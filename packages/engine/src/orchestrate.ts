@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
-import { runProcess } from './proc.js';
+import { runShell } from './proc.js';
 import { addWorktree, commitAll, diffAgainst, merge, preflight, removeWorktree, stateDirOf } from './git.js';
 import { nextWave, renderPlanMd, validatePlan, type Owner, type Plan, type Subtask } from './plan.js';
 import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief } from './prompts.js';
@@ -80,7 +80,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
 
   const doneCheck = async (s: Subtask, wt: string) => {
     if (!s.doneCheck) return 'review only';
-    const r = await runProcess('sh', ['-c', s.doneCheck], { cwd: wt, timeoutMs: 15 * 60_000 });
+    const r = await runShell(s.doneCheck, { cwd: wt, timeoutMs: 15 * 60_000 });
     const tail = (r.stdout + r.stderr).trim().split('\n').slice(-15).join('\n');
     return r.code === 0 ? `pass\n${tail}` : `FAIL (exit ${r.code})\n${tail}`;
   };
