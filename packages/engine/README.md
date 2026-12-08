@@ -1,0 +1,47 @@
+# @orchestrator/engine
+
+The engine under the orchestrator app. Give it a coding goal and it:
+
+1. Asks Claude Code, read-only, for a plan of 2 to 6 subtasks, each owned by `claude` or `agy`. You approve it.
+2. Runs each wave of subtasks at the same time, each in its own git worktree on a branch `orch/<id>`.
+3. Has the other side review each change (Claude reviews agy's work, agy reviews Claude's). On "changes", the author gets one fix round.
+4. Shows you the results and merges only the subtasks you approve. It never pushes.
+
+If one side hits its usage limit, that side's jobs that haven't started are held and the other side keeps working.
+
+## Rules it keeps
+
+- It only starts the official `claude` and `agy` commands, signed in by you. It never reads or stores login tokens.
+- agy jobs run with `--mode accept-edits`, agy reviews with `--mode plan` (read-only). Claude jobs run with `--permission-mode acceptEdits`, Claude reviews and planning with `--permission-mode plan`.
+- Jobs may run read-only commands and the subtask's done-check. git, rm, sudo, curl and wget are always refused.
+- An agy run that reports success with an empty answer counts as a failure.
+
+## Use it
+
+From inside a git repo with everything committed:
+
+```bash
+orchestrator start "add a settings page and tests for it"
+orchestrator status
+```
+
+Everything a run produces goes in `orchestrator/` inside your repo (git ignores it): `plan.json`, `plan.md`, briefs, handoffs, reviews, raw runs and `ledger.jsonl`.
+
+Set `CLAUDE_BIN` or `AGY_BIN` if those commands aren't on your PATH.
+
+## From code
+
+```ts
+import { makePlan, runAll, mergeApproved } from '@orchestrator/engine';
+
+const plan = await makePlan(repo, goal);            // show it, wait for a yes
+await runAll(repo, plan, { onEvent: console.log }); // live events for a UI
+await mergeApproved(repo, plan, ['t1', 't2']);       // after a second yes
+```
+
+## Develop
+
+```bash
+npm install
+npm test     # uses fake claude and agy, never your real limits
+```
