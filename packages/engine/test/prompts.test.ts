@@ -1,0 +1,49 @@
+import { describe, it, expect } from 'vitest';
+import { planPrompt, extractJson, taskBrief, reviewPrompt, fixBrief, parseVerdict } from '../src/prompts.js';
+import type { Subtask } from '../src/plan.js';
+
+const s: Subtask = { id: 't1', title: 'add page', owner: 'agy', files: ['a.ts', 'b.ts'], dependsOn: [], doneCheck: 'npm test', status: 'planned' };
+
+describe('prompts', () => {
+  it('plan prompt states the goal, the limits and the JSON shape, and forbids edits', () => {
+    const p = planPrompt('add a settings page');
+    expect(p).toContain('add a settings page');
+    expect(p).toMatch(/2 to 6 subtasks/);
+    expect(p).toMatch(/Do not edit/);
+    expect(p).toContain('"owner": "claude" | "agy"');
+  });
+
+  it('extracts the JSON from a fenced block, or the whole reply', () => {
+    expect(extractJson('blah\n```json\n{"a":1}\n```\nmore')).toEqual({ a: 1 });
+    expect(extractJson('{"a":2}')).toEqual({ a: 2 });
+    expect(() => extractJson('no json here')).toThrow(/JSON/);
+  });
+
+  it('task brief pins the folder, the files, the done-check, no git and the HANDOFF.md step', () => {
+    const b = taskBrief(s, '/w/t1');
+    expect(b).toContain('/w/t1');
+    expect(b).toContain('a.ts, b.ts');
+    expect(b).toContain('npm test');
+    expect(b).toMatch(/Do not run git/);
+    expect(b).toMatch(/HANDOFF\.md/);
+  });
+
+  it('review prompt carries the diff, the check result and the exact verdict format', () => {
+    const r = reviewPrompt(s, { diff: '+line', checkResult: 'pass', handoff: 'did it' });
+    expect(r).toContain('+line');
+    expect(r).toContain('did it');
+    expect(r).toContain('VERDICT: PASS');
+    expect(r).toMatch(/Do not edit/);
+  });
+
+  it('fix brief adds the review to the task brief', () => {
+    expect(fixBrief(s, '/w/t1', 'VERDICT: CHANGES\n1. bug')).toContain('1. bug');
+  });
+
+  it('parses the verdict from the first non-empty line; anything else counts as CHANGES', () => {
+    expect(parseVerdict('\nVERDICT: PASS\nfine')).toBe('PASS');
+    expect(parseVerdict('**VERDICT: PASS**')).toBe('PASS');
+    expect(parseVerdict('VERDICT: CHANGES\n1. x')).toBe('CHANGES');
+    expect(parseVerdict('looks good to me')).toBe('CHANGES');
+  });
+});
