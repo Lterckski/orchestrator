@@ -1,0 +1,71 @@
+import { appendFileSync, existsSync, readFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { runProcess } from './proc.js';
+
+async function git(cwd: string, ...args: string[]) {
+  return runProcess('git', args, { cwd });
+}
+async function gitOk(cwd: string, ...args: string[]): Promise<string> {
+  const r = await git(cwd, ...args);
+  if (r.code !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr.trim()}`);
+  return r.stdout.trim();
+}
+
+export const stateDirOf = (repo: string) => join(repo, 'orchestrator');
+const worktreeOf = (repo: string, id: string) => join(stateDirOf(repo), 'worktrees', id);
+
+/** Check the repo is safe to start from and note the base branch and commit. */
+export async function preflight(dir: string): Promise<{ repo: string; base: string; baseSha: string }> {
+  const top = await git(dir, 'rev-parse', '--show-toplevel');
+  if (top.code !== 0) throw new Error(`${dir} is not a git repo.`);
+  const repo = top.stdout.trim();
+
+  // Keep the orchestrator's own files out of the user's commits.
+  const exclude = join(repo, '.git', 'info', 'exclude');
+  mkdirSync(join(repo, '.git', 'info'), { recursive: true });
+  const current = existsSync(exclude) ? readFileSync(exclude, 'utf8') : '';
+  if (!current.split('\n').includes('orchestrator/')) appendFileSync(exclude, `${current && !current.endsWith('\n') ? '\n' : ''}orchestrator/\n`);
+
+  const status = await gitOk(repo, 'status', '--porcelain');
+  if (status) throw new Error('This repo has uncommitted changes. Commit or stash them first, so every job starts from the same point.');
+  const base = await gitOk(repo, 'rev-parse', '--abbrev-ref', 'HEAD');
+  const baseSha = await gitOk(repo, 'rev-parse', 'HEAD');
+  return { repo, base, baseSha };
+}
+
+/** New worktree on branch orch/<id>, starting from base. */
+export async function addWorktree(repo: string, id: string, base: string): Promise<string> {
+  const branch = `orch/${id}`;
+  if ((await git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`)).code === 0)
+    throw new Error(`Branch ${branch} already exists from an earlier run. Merge or delete it first.`);
+  const wt = worktreeOf(repo, id);
+  await gitOk(repo, 'worktree', 'add', '-q', wt, '-b', branch, base);
+  return wt;
+}
+
+/** Commit everything in a worktree. Returns false when nothing changed. */
+export async function commitAll(worktree: string, message: string): Promise<boolean> {
+  await gitOk(worktree, 'add', '-A');
+  if ((await git(worktree, 'diff', '--cached', '--quiet')).code === 0) return false;
+  await gitOk(worktree, 'commit', '-q', '-m', message);
+  return true;
+}
+
+export async function diffAgainst(repo: string, base: string, id: string): Promise<string> {
+  return gitOk(repo, 'diff', `${base}...orch/${id}`);
+}
+
+/** Merge orch/<id> into the current branch. On a conflict, abort and throw. Never pushes. */
+export async function merge(repo: string, id: string, message: string): Promise<void> {
+  const r = await git(repo, 'merge', '--no-ff', `orch/${id}`, '-m', message);
+  if (r.code !== 0) {
+    await git(repo, 'merge', '--abort');
+    throw new Error(`Merging ${id} hit a conflict. Nothing was merged; the branch orch/${id} is kept.`);
+  }
+}
+
+/** Remove a merged worktree and its branch. */
+export async function removeWorktree(repo: string, id: string): Promise<void> {
+  await gitOk(repo, 'worktree', 'remove', '--force', worktreeOf(repo, id));
+  await git(repo, 'branch', '-d', `orch/${id}`);
+}
