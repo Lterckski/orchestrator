@@ -1,0 +1,55 @@
+import { ipcMain, type WebContents } from 'electron';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { makePlan, runAll, mergeApproved, preflight, readLedger, stateDirOf, type Plan, type EngineEvent } from '@orchestrator/engine';
+
+type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
+  try {
+    return { ok: true, value: await f() };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+};
+
+/** Engine calls the renderer may make. Plan approval and merge approval both come from the user's clicks. */
+export function registerEngine(): void {
+  const gates = new Map<number, (yes: boolean) => void>();
+  let gateId = 0;
+
+  ipcMain.handle('repo:check', (_e, dir: string) => wrap(() => preflight(dir)));
+  ipcMain.handle('plan:make', (_e, dir: string, goal: string) => wrap(() => makePlan(dir, goal)));
+
+  ipcMain.handle('run:start', (e, dir: string, plan: Plan) => {
+    const ui: WebContents = e.sender;
+    const send = (ev: EngineEvent) => !ui.isDestroyed() && ui.send('engine:event', ev);
+    return wrap(() =>
+      runAll(dir, plan, {
+        onEvent: (ev) => {
+          send(ev);
+          if (ev.type === 'status' && !ui.isDestroyed()) ui.send('plan:update', plan);
+        },
+        approveMergeBetweenWaves: (ids) =>
+          new Promise<boolean>((resolve) => {
+            const id = ++gateId;
+            gates.set(id, resolve);
+            ui.send('gate:between', { id, ids });
+          }),
+      }),
+    );
+  });
+
+  ipcMain.handle('gate:answer', (_e, id: number, yes: boolean) => {
+    gates.get(id)?.(yes);
+    gates.delete(id);
+  });
+
+  ipcMain.handle('merge', (_e, dir: string, plan: Plan, ids: string[]) => wrap(async () => (await mergeApproved(dir, plan, ids), plan)));
+
+  ipcMain.handle('review:read', (_e, repo: string, id: string) => {
+    const f = join(stateDirOf(repo), 'reviews', `${id}.md`);
+    return existsSync(f) ? readFileSync(f, 'utf8') : '';
+  });
+
+  ipcMain.handle('ledger:read', (_e, repo: string) => readLedger(stateDirOf(repo)));
+}

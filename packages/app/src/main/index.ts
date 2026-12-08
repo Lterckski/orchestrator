@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { join } from 'node:path';
-import { preflight } from '@orchestrator/engine';
+import { registerEngine } from './bridge';
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -24,14 +24,7 @@ ipcMain.handle('repo:choose', async () => {
   return r.canceled ? null : r.filePaths[0];
 });
 
-ipcMain.handle('repo:check', async (_e, dir: string) => {
-  try {
-    const { repo, base, baseSha } = await preflight(dir);
-    return { ok: true as const, repo, base, baseSha };
-  } catch (err) {
-    return { ok: false as const, error: (err as Error).message };
-  }
-});
+registerEngine();
 
 app.whenReady().then(() => {
   createWindow();
