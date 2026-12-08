@@ -70,7 +70,7 @@ export function App() {
     if (!repo || !plan) return;
     setStage('running');
     deskEvent('reset');
-    const r = await api.startRun(repo.repo, plan);
+    const r = await api.startRun(repo.repo);
     if (r.ok) setPlan(r.value);
     else setError(r.error);
     setStage('merge');
@@ -79,7 +79,7 @@ export function App() {
   async function merge(ids: string[]) {
     if (!repo || !plan) return;
     if (ids.length) {
-      const r = await api.merge(repo.repo, plan, ids);
+      const r = await api.merge(repo.repo, ids);
       if (!r.ok) return setError(r.error);
       setPlan(r.value);
     }

@@ -16,15 +16,30 @@ const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
 export function registerEngine(): void {
   const gates = new Map<number, (yes: boolean) => void>();
   let gateId = 0;
+  // The plan the user approved lives here, in main. The renderer only names the repo,
+  // so it can't swap in other jobs or done-checks (which run as shell commands).
+  const plans = new Map<string, Plan>();
+  const planFor = (dir: string) => {
+    const p = plans.get(dir);
+    if (!p) throw new Error('No plan for this project. Make a plan first.');
+    return p;
+  };
 
   ipcMain.handle('repo:check', (_e, dir: string) => wrap(() => preflight(dir)));
-  ipcMain.handle('plan:make', (_e, dir: string, goal: string) => wrap(() => makePlan(dir, goal)));
+  ipcMain.handle('plan:make', (_e, dir: string, goal: string) =>
+    wrap(async () => {
+      const plan = await makePlan(dir, goal);
+      plans.set(dir, plan);
+      return plan;
+    }),
+  );
 
-  ipcMain.handle('run:start', (e, dir: string, plan: Plan) => {
+  ipcMain.handle('run:start', (e, dir: string) => {
     const ui: WebContents = e.sender;
     const send = (ev: EngineEvent) => !ui.isDestroyed() && ui.send('engine:event', ev);
-    return wrap(() =>
-      runAll(dir, plan, {
+    return wrap(() => {
+      const plan = planFor(dir);
+      return runAll(dir, plan, {
         onEvent: (ev) => {
           send(ev);
           if (ev.type === 'status' && !ui.isDestroyed()) ui.send('plan:update', plan);
@@ -35,8 +50,8 @@ export function registerEngine(): void {
             gates.set(id, resolve);
             ui.send('gate:between', { id, ids });
           }),
-      }),
-    );
+      });
+    });
   });
 
   ipcMain.handle('gate:answer', (_e, id: number, yes: boolean) => {
@@ -44,9 +59,16 @@ export function registerEngine(): void {
     gates.delete(id);
   });
 
-  ipcMain.handle('merge', (_e, dir: string, plan: Plan, ids: string[]) => wrap(async () => (await mergeApproved(dir, plan, ids), plan)));
+  ipcMain.handle('merge', (_e, dir: string, ids: string[]) =>
+    wrap(async () => {
+      const plan = planFor(dir);
+      await mergeApproved(dir, plan, ids);
+      return plan;
+    }),
+  );
 
   ipcMain.handle('review:read', (_e, repo: string, id: string) => {
+    if (!/^t\d+$/.test(id)) return '';
     const f = join(stateDirOf(repo), 'reviews', `${id}.md`);
     return existsSync(f) ? readFileSync(f, 'utf8') : '';
   });
