@@ -50,7 +50,8 @@
         }
       ],
       "category": "public.app-category.developer-tools",
-      "identity": "-"
+      "identity": "-",
+      "hardenedRuntime": false
     },
     "electronVersion": "45.6.1"
   }
