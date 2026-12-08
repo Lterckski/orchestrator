@@ -4,4 +4,6 @@
 - Repo created and pushed (rules, license, README, ignore files, attribution off).
 - `feat/engine`: TypeScript engine package with CLI. Modules: proc, ledger, agy, claude, plan, prompts, git, orchestrate, cli. 48 tests with fake claude/agy, green on Linux and macOS in GitHub Actions.
 - End-to-end check with the built CLI and fake agents: plan, y, parallel jobs, cross-review, y, merge. Works.
-- Not done yet: a real run of the new engine on the user's Mac with the real `claude` and `agy`; Windows CI (fake agents are sh scripts).
+- First real run on the Mac failed on permissions: agy allow rule took the whole check line (fixed: checkPrograms), and claude was started from inside a Claude session (inherited env, every Write denied).
+- Second real run from the user's own Terminal (orch-practice): plan -> y -> claude t1 + agy t2 in parallel -> cross-review PASS/PASS, checks pass -> merge gate. v1 engine flow confirmed.
+- Not done yet: real Google usage-cap path; Windows CI (fake agents are sh scripts); step 4 app screens.
