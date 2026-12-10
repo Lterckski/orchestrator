@@ -1,7 +1,7 @@
-import { ipcMain, type WebContents } from 'electron';
+import { ipcMain, shell, type WebContents } from 'electron';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { makePlan, runAll, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, type Plan, type EngineEvent } from '@orchestrator/engine';
+import { makePlan, runAll, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, newTaskFolder, tasksRoot, type Plan, type EngineEvent } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -25,6 +25,13 @@ export function registerEngine(): void {
     if (!p) throw new Error('No plan for this project. Make a plan first.');
     return p;
   };
+
+  // A task without a project gets its own fresh git folder, made only when the user asks for a plan.
+  ipcMain.handle('task:new', (_e, goal: string) =>
+    wrap(async () => preflight(await newTaskFolder(goal, process.env.ORCH_TASKS_ROOT || tasksRoot()))),
+  );
+  // Only folders this app planned in can be shown.
+  ipcMain.handle('folder:show', (_e, dir: string) => plans.has(key(dir)) && shell.openPath(dir));
 
   ipcMain.handle('repo:check', (_e, dir: string) => wrap(() => preflight(dir)));
   ipcMain.handle('plan:make', (_e, dir: string, goal: string) =>
