@@ -11,7 +11,8 @@ git clone https://github.com/Lterckski/orchestrator.git
 cd orchestrator
 npm ci
 npm test          # engine tests
-npm run app       # builds the engine and opens the app
+npm run app       # builds the engine and opens the app in dev mode
+npm run launch    # builds everything and opens the app as a normal build
 ```
 
 You don't need `claude` or `agy` installed to work on the code. The tests use small fake versions of both (see `packages/engine/test/agents.ts`), so they never touch anyone's subscription limits.
