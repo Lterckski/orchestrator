@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setup, two } from '../../engine/test/agents';
 
@@ -57,5 +57,20 @@ test('a broken plan shows why and starts nothing', async () => {
   const s = setup([two[0]]);
   const { app, page } = await launch(s);
   await expect(page.getByTestId('error')).toContainText('2 to 6');
+  await app.close();
+});
+
+test('jobs held by a usage limit can be resumed from the review screen', async () => {
+  const s = setup(two);
+  writeFileSync(join(s.bins, 'agy.cap'), '');
+  const { app, page } = await launch(s);
+  await page.getByRole('button', { name: 'Approve and start' }).click();
+  await expect(page.getByRole('heading', { name: 'Review and merge' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('review-t2')).toHaveCount(0);
+
+  rmSync(join(s.bins, 'agy.cap'));
+  await page.getByRole('button', { name: 'Resume held jobs' }).click();
+  await expect(page.getByTestId('review-t2')).toContainText('claude review: PASS', { timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Resume held jobs' })).toHaveCount(0);
   await app.close();
 });

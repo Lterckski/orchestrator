@@ -80,11 +80,12 @@ export function App() {
     }
   }
 
-  async function start() {
+  async function start(resume = false) {
     if (!repo || !plan) return;
     setStage('running');
     deskEvent('reset');
-    const r = await api.startRun(repo.repo);
+    if (resume) setNotices([]);
+    const r = await (resume ? api.resumeRun : api.startRun)(repo.repo);
     if (r.ok) setPlan(r.value);
     else setError(r.error);
     setStage('merge');
@@ -218,7 +219,7 @@ export function App() {
             </div>
             <div className="actions">
               <button onClick={reset}>Cancel</button>
-              <button className="primary" onClick={start}>
+              <button className="primary" onClick={() => start()}>
                 Approve and start
               </button>
             </div>
@@ -266,7 +267,7 @@ export function App() {
         </main>
       )}
 
-      {plan && repo && stage === 'merge' && <MergeScreen repo={repo.repo} plan={plan} onMerge={merge} />}
+      {plan && repo && stage === 'merge' && <MergeScreen repo={repo.repo} plan={plan} onMerge={merge} onResume={() => start(true)} />}
 
       {plan && stage === 'done' && (
         <main className="goal">

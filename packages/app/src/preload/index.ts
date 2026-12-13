@@ -18,6 +18,7 @@ const api = {
   showFolder: (dir: string): Promise<void> => ipcRenderer.invoke('folder:show', dir),
   makePlan: (dir: string, goal: string): Promise<Result<Plan>> => ipcRenderer.invoke('plan:make', dir, goal),
   startRun: (dir: string): Promise<Result<Plan>> => ipcRenderer.invoke('run:start', dir),
+  resumeRun: (dir: string): Promise<Result<Plan>> => ipcRenderer.invoke('run:resume', dir),
   answerGate: (id: number, yes: boolean): Promise<void> => ipcRenderer.invoke('gate:answer', id, yes),
   merge: (dir: string, ids: string[]): Promise<Result<Plan>> => ipcRenderer.invoke('merge', dir, ids),
   readReview: (repo: string, id: string): Promise<string> => ipcRenderer.invoke('review:read', repo, id),
