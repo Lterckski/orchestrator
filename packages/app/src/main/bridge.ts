@@ -1,7 +1,7 @@
 import { ipcMain, shell, type WebContents } from 'electron';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { makePlan, runAll, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, newTaskFolder, tasksRoot, type Plan, type EngineEvent } from '@orchestrator/engine';
+import { makePlan, runAll, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, newTaskFolder, tasksRoot, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -26,14 +26,31 @@ export function registerEngine(): void {
     return p;
   };
 
+  const taskRoot = () => process.env.ORCH_TASKS_ROOT || tasksRoot();
+
   // A task without a project gets its own fresh git folder, made only when the user asks for a plan.
   ipcMain.handle('task:new', (_e, goal: string) =>
-    wrap(async () => preflight(await newTaskFolder(goal, process.env.ORCH_TASKS_ROOT || tasksRoot()))),
+    wrap(async () => preflight(await newTaskFolder(goal, taskRoot()))),
   );
   // Only folders this app planned in can be shown.
   ipcMain.handle('folder:show', (_e, dir: string) => plans.has(key(dir)) && shell.openPath(dir));
 
-  ipcMain.handle('repo:check', (_e, dir: string) => wrap(() => preflight(dir)));
+  ipcMain.handle('repo:check', (_e, dir: string) =>
+    wrap(async () => {
+      const info = await preflight(dir);
+      if (!key(info.repo).startsWith(key(taskRoot()) + '/')) rememberProject(info.repo);
+      return info;
+    }),
+  );
+
+  // Sidebar: projects the user opened (pinned first) and task folders, each with the goals planned there.
+  ipcMain.handle('sidebar:list', () => ({
+    projects: listProjects()
+      .filter((p) => existsSync(p.path))
+      .map((p) => ({ ...p, goals: readGoals(p.path).slice(0, 20) })),
+    tasks: listTasks(taskRoot()).slice(0, 30),
+  }));
+  ipcMain.handle('project:pin', (_e, path: string, pinned: boolean) => pinProject(path, pinned));
   ipcMain.handle('plan:make', (_e, dir: string, goal: string) =>
     wrap(async () => {
       const plan = await makePlan(dir, goal);
