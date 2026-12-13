@@ -2,6 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setup, two } from '../../engine/test/agents';
+import { tempDir } from '../../engine/test/fakes';
 
 // Usage meters: agy quota left (from `agy usage --json`) and what this project's claude runs used.
 const usage = {
@@ -27,7 +28,7 @@ test('meters show agy quota left and claude usage, and update after a run', asyn
   writeFileSync(join(s.bins, 'agy.usage'), JSON.stringify(usage));
   const app = await electron.launch({
     args: ['.', '--no-sandbox'],
-    env: { ...process.env, ORCH_TEST_REPO: s.repo, CLAUDE_BIN: s.opts.claudeBin, AGY_BIN: s.opts.agyBin },
+    env: { ...process.env, ORCH_HOME: tempDir('home-'), ORCH_TEST_REPO: s.repo, CLAUDE_BIN: s.opts.claudeBin, AGY_BIN: s.opts.agyBin },
   });
   const page = await app.firstWindow();
 
@@ -52,10 +53,25 @@ test('meters stay quiet when agy usage is unavailable', async () => {
   const s = setup(two);
   const app = await electron.launch({
     args: ['.', '--no-sandbox'],
-    env: { ...process.env, ORCH_TEST_REPO: s.repo, CLAUDE_BIN: s.opts.claudeBin, AGY_BIN: s.opts.agyBin },
+    env: { ...process.env, ORCH_HOME: tempDir('home-'), ORCH_TEST_REPO: s.repo, CLAUDE_BIN: s.opts.claudeBin, AGY_BIN: s.opts.agyBin },
   });
   const page = await app.firstWindow();
   await expect(page.getByTestId('agy-usage')).toContainText('Quota unknown');
   await expect(page.getByRole('meter')).toHaveCount(0);
+  await app.close();
+});
+
+test('Claude bars show what is left from the last claude report', async () => {
+  const s = setup(two);
+  const home = tempDir('home-');
+  const soon = Math.floor(Date.now() / 1000) + 7200;
+  writeFileSync(join(home, 'claude-limits.json'), JSON.stringify({ at: 'x', windows: { five_hour: { utilization: 0.44, resetsAt: soon }, seven_day: { utilization: 0.51, resetsAt: soon + 86400 } } }));
+  const app = await electron.launch({
+    args: ['.', '--no-sandbox'],
+    env: { ...process.env, ORCH_HOME: home, ORCH_TEST_REPO: s.repo, CLAUDE_BIN: s.opts.claudeBin, AGY_BIN: s.opts.agyBin },
+  });
+  const page = await app.firstWindow();
+  await expect(page.getByRole('meter', { name: 'claude 5-hour quota left' })).toHaveAttribute('aria-valuenow', '56');
+  await expect(page.getByRole('meter', { name: 'claude weekly quota left' })).toHaveAttribute('aria-valuenow', '49');
   await app.close();
 });
