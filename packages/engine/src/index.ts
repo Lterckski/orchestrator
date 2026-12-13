@@ -8,3 +8,4 @@ export * from './ledger.js';
 export * from './types.js';
 export { main as runCli, report } from './cli.js';
 export * from './usage.js';
+export * from './tasks.js';
