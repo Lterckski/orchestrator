@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { makePlan, runAll, mergeApproved, loadPlan, type EngineEvent, type EngineOptions } from './orchestrate.js';
+import { makePlan, runAll, resumeHeld, mergeApproved, loadPlan, type EngineEvent, type EngineOptions } from './orchestrate.js';
 import { renderPlanMd, type Plan } from './plan.js';
 import { readLedger } from './ledger.js';
 import { stateDirOf } from './git.js';
@@ -16,6 +16,7 @@ export interface Io {
 const USAGE = `Usage:
   orchestrator start "<goal>"   plan the goal, ask you, run Claude and agy side by side, ask before merging
   orchestrator status           show the current plan and run totals
+  orchestrator resume           run the jobs a usage limit put on hold, once your usage has refilled
 
 Run it from inside a git repo with everything committed.
 Set CLAUDE_BIN or AGY_BIN if those commands aren't on your PATH.`;
@@ -45,12 +46,50 @@ export function report(repo: string, plan: Plan): string {
   ].join('\n');
 }
 
+function runOptions(io: Io, plan: Plan, opts: EngineOptions): EngineOptions {
+  return {
+    ...opts,
+    onEvent: (e) => io.print(describe(e)),
+    approveMergeBetweenWaves: async (ids) =>
+      yes(await io.ask(`Later jobs need ${ids.join(', ')} first. Merge ${ids.length > 1 ? 'them' : 'it'} into ${plan.base} now? (y/n) `)),
+  };
+}
+
+/** Report, then ask before merging what's ready (gate 2). */
+async function finish(io: Io, cwd: string, plan: Plan): Promise<number> {
+  io.print('\n' + report(cwd, plan));
+  const ready = plan.subtasks.filter((s) => s.status === 'reviewed').map((s) => s.id);
+  if (!ready.length) {
+    io.print('Nothing is ready to merge.');
+    return 0;
+  }
+  const a = await io.ask(`Merge ${ready.join(', ')} into ${plan.base}? (y = all, n = none, or list ids like "t1 t3") `);
+  const pick = yes(a) ? ready : a.split(/[\s,]+/).filter((id) => ready.includes(id));
+  if (!pick.length) {
+    io.print('Nothing was merged. The work stays on the orch/<id> branches.');
+    return 0;
+  }
+  await mergeApproved(cwd, plan, pick);
+  io.print(`Merged ${pick.join(', ')} into ${plan.base}. Nothing was pushed.`);
+  return 0;
+}
+
 export async function main(argv: string[], io: Io, opts: EngineOptions = {}, cwd = process.cwd()): Promise<number> {
   const [cmd, ...rest] = argv;
   try {
     if (cmd === 'status') {
       io.print(report(cwd, loadPlan(cwd)));
       return 0;
+    }
+    if (cmd === 'resume') {
+      const plan = loadPlan(cwd);
+      const held = plan.subtasks.filter((s) => s.status === 'held').map((s) => s.id);
+      if (!held.length) {
+        io.print('Nothing is on hold.');
+        return 0;
+      }
+      io.print(`Resuming ${held.join(', ')}...`);
+      return await finish(io, cwd, await resumeHeld(cwd, plan, runOptions(io, plan, opts)));
     }
     if (cmd !== 'start' || !rest.join(' ').trim()) {
       io.print(USAGE);
@@ -66,27 +105,7 @@ export async function main(argv: string[], io: Io, opts: EngineOptions = {}, cwd
       io.print('Nothing was started. The plan is saved in orchestrator/plan.md.');
       return 0;
     }
-    await runAll(cwd, plan, {
-      ...opts,
-      onEvent: (e) => io.print(describe(e)),
-      approveMergeBetweenWaves: async (ids) =>
-        yes(await io.ask(`Later jobs need ${ids.join(', ')} first. Merge ${ids.length > 1 ? 'them' : 'it'} into ${plan.base} now? (y/n) `)),
-    });
-    io.print('\n' + report(cwd, plan));
-    const ready = plan.subtasks.filter((s) => s.status === 'reviewed').map((s) => s.id);
-    if (!ready.length) {
-      io.print('Nothing is ready to merge.');
-      return 0;
-    }
-    const a = await io.ask(`Merge ${ready.join(', ')} into ${plan.base}? (y = all, n = none, or list ids like "t1 t3") `);
-    const pick = yes(a) ? ready : a.split(/[\s,]+/).filter((id) => ready.includes(id));
-    if (!pick.length) {
-      io.print('Nothing was merged. The work stays on the orch/<id> branches.');
-      return 0;
-    }
-    await mergeApproved(cwd, plan, pick);
-    io.print(`Merged ${pick.join(', ')} into ${plan.base}. Nothing was pushed.`);
-    return 0;
+    return await finish(io, cwd, await runAll(cwd, plan, runOptions(io, plan, opts)));
   } catch (e) {
     io.print(`Stopped: ${(e as Error).message}`);
     return 1;
