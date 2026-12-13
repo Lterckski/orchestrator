@@ -15,7 +15,8 @@ const STATUS: Record<Subtask['status'], string> = {
 };
 
 /** The two lanes side by side. A review is shown in the other side's colour: work crosses over. */
-export function Lanes({ plan, activity }: { plan: Plan; activity: Record<string, string> }) {
+export function Lanes({ plan, activity, live = true }: { plan: Plan; activity: Record<string, string>; live?: boolean }) {
+  const titleOf = (id: string) => plan.subtasks.find((s) => s.id === id)?.title ?? id;
   return (
     <div className="lanes">
       {LANES.map(({ owner, label }) => {
@@ -23,23 +24,18 @@ export function Lanes({ plan, activity }: { plan: Plan; activity: Record<string,
         return (
           <section key={owner} className={`lane ${owner}`} aria-label={label} data-testid={`lane-${owner}`}>
             <h3>
-              <i className={`dot ${owner}`} /> {label} <span className="faint">{jobs.length}</span>
+              <i className={`dot ${owner}`} /> {label} <span className="count">{jobs.length}</span>
             </h3>
-            {jobs.length === 0 && <p className="faint empty">No jobs for this side.</p>}
-            {jobs.map((s) => {
+            {jobs.length === 0 && <p className="faint empty">Nothing for this side.</p>}
+            {jobs.map((s, i) => {
               const reviewer = s.note?.match(/^(claude|agy) review: (PASS|CHANGES)/);
               return (
-                <article key={s.id} className={`job ${s.status}`} data-testid={`job-${s.id}`}>
+                <article key={s.id} className={`job ${s.status}`} data-testid={`job-${s.id}`} style={{ '--i': i } as React.CSSProperties}>
                   <div className="job-top">
-                    <span className="id">{s.id}</span>
-                    <span className={`status ${s.status}`}>{STATUS[s.status]}</span>
+                    <p className="title">{s.title}</p>
+                    {live && s.status !== 'planned' && <span className={`status ${s.status}`}>{STATUS[s.status]}</span>}
                   </div>
-                  <p className="title">{s.title}</p>
-                  <p className="meta">
-                    <code>{s.files.join(', ')}</code>
-                  </p>
-                  <p className="meta">Check: {s.doneCheck ? <code>{s.doneCheck}</code> : 'review only'}</p>
-                  {s.dependsOn.length > 0 && <p className="meta">After {s.dependsOn.join(', ')}</p>}
+                  {s.dependsOn.length > 0 && <p className="meta">Starts after {s.dependsOn.map(titleOf).join(' and ')}</p>}
                   {activity[s.id] && s.status === 'working' && <p className="activity">{activity[s.id]}</p>}
                   {reviewer && (
                     <p className={`verdict ${reviewer[1]} ${reviewer[2]}`}>
@@ -47,6 +43,13 @@ export function Lanes({ plan, activity }: { plan: Plan; activity: Record<string,
                     </p>
                   )}
                   {(s.status === 'failed' || s.status === 'held') && s.note && <p className="meta problem">{s.note}</p>}
+                  <details className="more">
+                    <summary>Details</summary>
+                    <p className="meta">
+                      Files: <code>{s.files.join(', ')}</code>
+                    </p>
+                    <p className="meta">Done when: {s.doneCheck ? <code>{s.doneCheck}</code> : 'the other side approves it'}</p>
+                  </details>
                 </article>
               );
             })}
