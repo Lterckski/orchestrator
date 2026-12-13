@@ -1,7 +1,7 @@
 import { ipcMain, shell, type WebContents } from 'electron';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { makePlan, runAll, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, newTaskFolder, tasksRoot, type Plan, type EngineEvent } from '@orchestrator/engine';
+import { makePlan, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, newTaskFolder, tasksRoot, checkAgents, type Plan, type EngineEvent } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -42,12 +42,13 @@ export function registerEngine(): void {
     }),
   );
 
-  ipcMain.handle('run:start', (e, dir: string) => {
+  // Start the approved plan, or rerun the jobs a usage limit put on hold.
+  const runWith = (go: typeof runAll) => (e: Electron.IpcMainInvokeEvent, dir: string) => {
     const ui: WebContents = e.sender;
     const send = (ev: EngineEvent) => !ui.isDestroyed() && ui.send('engine:event', ev);
     return wrap(() => {
       const plan = planFor(dir);
-      return runAll(dir, plan, {
+      return go(dir, plan, {
         onEvent: (ev) => {
           send(ev);
           if (ev.type === 'status' && !ui.isDestroyed()) ui.send('plan:update', plan);
@@ -60,7 +61,9 @@ export function registerEngine(): void {
           }),
       });
     });
-  });
+  };
+  ipcMain.handle('run:start', runWith(runAll));
+  ipcMain.handle('run:resume', runWith(resumeHeld));
 
   ipcMain.handle('gate:answer', (_e, id: number, yes: boolean) => {
     gates.get(id)?.(yes);
@@ -87,6 +90,9 @@ export function registerEngine(): void {
     claude: repo ? claudeRunUsage(stateDirOf(repo)) : null,
     claudeQuota: claudeQuota(),
   }));
+
+  // Setup check: are claude and agy installed and signed in? Uses no usage, reads only exit codes.
+  ipcMain.handle('agents:check', () => checkAgents());
 
   ipcMain.handle('ledger:read', (_e, repo: string) => readLedger(stateDirOf(repo)));
 }

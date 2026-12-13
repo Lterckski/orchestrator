@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
 import { runShell } from './proc.js';
-import { addWorktree, commitAll, diffAgainst, merge, preflight, removeWorktree, stateDirOf } from './git.js';
+import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf } from './git.js';
 import { nextWave, renderPlanMd, validatePlan, type Owner, type Plan, type Subtask } from './plan.js';
 import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief } from './prompts.js';
 import type { AgentResult } from './types.js';
@@ -151,6 +151,19 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
   // Anything still planned can't start (its dependency failed, was held or wasn't merged).
   for (const s of plan.subtasks) if (s.status === 'planned') setStatus(s, 'held', 'waiting on an earlier subtask');
   return plan;
+}
+
+/** Run the held subtasks again, from scratch, once usage has refilled. Finished work is left alone. */
+export async function resumeHeld(dir: string, plan: Plan, opts: EngineOptions = {}): Promise<Plan> {
+  const { repo } = await preflight(dir);
+  for (const s of plan.subtasks) {
+    if (s.status !== 'held') continue;
+    await discardWorktree(repo, s.id);
+    s.status = 'planned';
+    delete s.note;
+  }
+  savePlan(repo, plan);
+  return runAll(repo, plan, opts);
 }
 
 /** Gate 2: merge the subtasks the user approved, in plan order. Stops at the first conflict. Never pushes. */

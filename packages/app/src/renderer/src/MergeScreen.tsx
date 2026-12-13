@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { Plan } from '@orchestrator/engine';
 
-export function MergeScreen({ repo, plan, onMerge }: { repo: string; plan: Plan; onMerge: (ids: string[]) => void }) {
+export function MergeScreen({ repo, plan, onMerge, onResume }: { repo: string; plan: Plan; onMerge: (ids: string[]) => void; onResume: () => void }) {
   const ready = plan.subtasks.filter((s) => s.status === 'reviewed');
   const rest = plan.subtasks.filter((s) => s.status !== 'reviewed');
+  const held = rest.some((s) => s.status === 'held');
   const [picked, setPicked] = useState<string[]>(ready.filter((s) => / PASS/.test(s.note ?? '')).map((s) => s.id));
   const [reviews, setReviews] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -24,6 +25,11 @@ export function MergeScreen({ repo, plan, onMerge }: { repo: string; plan: Plan;
           </p>
         </div>
         <div className="actions">
+          {held && (
+            <button onClick={onResume} disabled={busy} title="Runs the jobs on hold again from the start. Use it once the meter shows usage has refilled.">
+              Resume held jobs
+            </button>
+          )}
           <button onClick={() => onMerge([])} disabled={busy}>
             Not now
           </button>

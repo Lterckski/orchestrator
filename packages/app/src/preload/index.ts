@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage } from '@orchestrator/engine';
+import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage, AgentCheck } from '@orchestrator/engine';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export type Usage = { agy: QuotaBucket[]; claude: ClaudeUsage | null; claudeQuota: QuotaBucket[] };
@@ -18,10 +18,12 @@ const api = {
   showFolder: (dir: string): Promise<void> => ipcRenderer.invoke('folder:show', dir),
   makePlan: (dir: string, goal: string): Promise<Result<Plan>> => ipcRenderer.invoke('plan:make', dir, goal),
   startRun: (dir: string): Promise<Result<Plan>> => ipcRenderer.invoke('run:start', dir),
+  resumeRun: (dir: string): Promise<Result<Plan>> => ipcRenderer.invoke('run:resume', dir),
   answerGate: (id: number, yes: boolean): Promise<void> => ipcRenderer.invoke('gate:answer', id, yes),
   merge: (dir: string, ids: string[]): Promise<Result<Plan>> => ipcRenderer.invoke('merge', dir, ids),
   readReview: (repo: string, id: string): Promise<string> => ipcRenderer.invoke('review:read', repo, id),
   readLedger: (repo: string): Promise<LedgerEntry[]> => ipcRenderer.invoke('ledger:read', repo),
+  checkAgents: (): Promise<AgentCheck[]> => ipcRenderer.invoke('agents:check'),
   readUsage: (repo: string | null): Promise<Usage> => ipcRenderer.invoke('usage:read', repo),
   onEvent: (cb: (e: EngineEvent) => void) => on('engine:event', cb),
   onPlan: (cb: (p: Plan) => void) => on('plan:update', cb),

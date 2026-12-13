@@ -49,7 +49,7 @@ export async function runAgy(run: AgyRun): Promise<AgentResult> {
     r = await runProcess(join(homedir(), '.local/bin/agy'), args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 25 * 60_000 });
   }
 
-  let parsed: { status?: string; response?: string } = {};
+  let parsed: { status?: string; response?: string; error?: string } = {};
   try {
     parsed = JSON.parse(r.stdout);
   } catch {
@@ -63,7 +63,8 @@ export async function runAgy(run: AgyRun): Promise<AgentResult> {
 
   let outcome: AgentResult['outcome'];
   if (r.code === 0 && status === 'SUCCESS') outcome = 'done';
-  else if (CAP_PATTERN.test(r.stdout) || CAP_PATTERN.test(r.stderr)) outcome = 'cap';
+  // Look for limit wording only in agy's own error text, never in the job's answer.
+  else if (CAP_PATTERN.test(`${parsed.status ? parsed.error ?? '' : r.stdout}\n${r.stderr}`)) outcome = 'cap';
   else outcome = 'failed';
 
   const runs = join(run.stateDir, 'runs');
