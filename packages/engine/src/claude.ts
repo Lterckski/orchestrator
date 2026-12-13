@@ -64,6 +64,20 @@ export async function runClaude(run: ClaudeRun): Promise<AgentResult> {
   return { outcome, response, status, denied, rawOut: r.stdout, rawErr: r.stderr };
 }
 
+/**
+ * Read the plan's usage limits now, by sending claude one tiny read-only message from ~/.orchestrator.
+ * Claude Code has no free way to ask for them, so this costs a sliver of the 5-hour allowance: only run it when the user asks.
+ */
+export async function checkClaudeLimits(bin = claudeBin()): Promise<boolean> {
+  mkdirSync(orchHome(), { recursive: true });
+  const args = ['-p', 'Reply with just: ok', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'plan', '--max-turns', '1',
+    '--disallowedTools', DENIED_COMMANDS.map((c) => `Bash(${c} *)`).join(',')];
+  const r = await runProcess(bin, args, { cwd: orchHome(), timeoutMs: 2 * 60_000 });
+  const { limits } = parseStream(r.stdout);
+  if (limits) saveLimits(limits);
+  return !!limits;
+}
+
 type ClaudeResult = { subtype?: string; is_error?: boolean; result?: string; permission_denials?: unknown[]; [k: string]: unknown };
 type LimitInfo = { status?: string; rateLimitType?: string; utilization?: number; resetsAt?: number; unifiedWindows?: Record<string, { utilization?: number; resetsAt?: number }> };
 
