@@ -1,7 +1,7 @@
 import { ipcMain, shell, type WebContents } from 'electron';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { makePlan, runAll, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, newTaskFolder, tasksRoot, type Plan, type EngineEvent } from '@orchestrator/engine';
+import { makePlan, runAll, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, newTaskFolder, tasksRoot, type Plan, type EngineEvent } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -85,6 +85,7 @@ export function registerEngine(): void {
   ipcMain.handle('usage:read', async (_e, repo: string | null) => ({
     agy: await agyUsage(),
     claude: repo ? claudeRunUsage(stateDirOf(repo)) : null,
+    claudeQuota: claudeQuota(),
   }));
 
   ipcMain.handle('ledger:read', (_e, repo: string) => readLedger(stateDirOf(repo)));

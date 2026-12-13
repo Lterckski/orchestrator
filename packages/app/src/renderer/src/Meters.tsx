@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { EngineEvent } from '@orchestrator/engine';
+import type { QuotaBucket } from '@orchestrator/engine';
 import type { Usage } from '../../preload/index';
 
 const LOW = 0.2;
@@ -36,37 +37,14 @@ export function Meters({ repo }: { repo: string | null }) {
       <div className="gauge-group" data-testid="agy-usage">
         <i className="dot agy" aria-hidden />
         <span className="who">agy</span>
-        {!usage ? (
-          <span className="faint">…</span>
-        ) : usage.agy.length === 0 ? (
-          <span className="faint">Quota unknown</span>
-        ) : (
-          usage.agy.map((b) => {
-            const pct = Math.round(b.left * 100);
-            return (
-              <span key={b.window} className="gauge">
-                <span className="gauge-label">{b.label}</span>
-                <span
-                  role="meter"
-                  aria-label={`agy ${b.label.toLowerCase()} quota left`}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={pct}
-                  className={`track${b.left < LOW ? ' low' : ''}`}
-                >
-                  <span className="fill" style={{ transform: `scaleX(${b.left})` }} />
-                </span>
-                <span className="num">{pct}% left</span>
-                {b.resetsAt && b.left < 1 && <span className="faint">· refills {refillTime(b.resetsAt)}</span>}
-              </span>
-            );
-          })
-        )}
+        {!usage ? <span className="faint">…</span> : usage.agy.length === 0 ? <span className="faint">Quota unknown</span> : <Buckets who="agy" buckets={usage.agy} />}
       </div>
       <div className="gauge-group" data-testid="claude-usage">
         <i className="dot claude" aria-hidden />
         <span className="who">Claude</span>
-        {!repo || !claude ? (
+        {usage && usage.claudeQuota.length > 0 ? (
+          <Buckets who="claude" buckets={usage.claudeQuota} />
+        ) : !repo || !claude ? (
           <span className="faint">Pick a project to see its usage</span>
         ) : claude.runs === 0 ? (
           <span className="faint">No Claude runs in this project yet</span>
@@ -81,5 +59,33 @@ export function Meters({ repo }: { repo: string | null }) {
         )}
       </div>
     </footer>
+  );
+}
+
+/** One bar per window: what's left, and when it refills. */
+function Buckets({ who, buckets }: { who: 'agy' | 'claude'; buckets: QuotaBucket[] }) {
+  return (
+    <>
+      {buckets.map((b) => {
+        const pct = Math.round(b.left * 100);
+        return (
+          <span key={b.window} className="gauge">
+            <span className="gauge-label">{b.label}</span>
+            <span
+              role="meter"
+              aria-label={`${who} ${b.label.toLowerCase()} quota left`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={pct}
+              className={`track ${who}${b.left < LOW ? ' low' : ''}`}
+            >
+              <span className="fill" style={{ transform: `scaleX(${b.left})` }} />
+            </span>
+            <span className="num">{pct}% left</span>
+            {b.resetsAt && b.left < 1 && <span className="faint">· refills {refillTime(b.resetsAt)}</span>}
+          </span>
+        );
+      })}
+    </>
   );
 }
