@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { main, lineAsker, type Io } from '../src/cli.js';
 import { PassThrough } from 'node:stream';
@@ -47,6 +47,25 @@ describe('cli', () => {
     expect(out.join('\n')).toMatch(/Runs: claude 3, agy 2/);
     expect(out.join('\n')).toMatch(/Merged t1, t2 into main. Nothing was pushed./);
     expect(readFileSync(join(repo, 't2.txt'), 'utf8')).toBe('agy\n');
+  });
+
+  it('resume runs held jobs again after a usage limit, then asks before merging', async () => {
+    const { repo, bins, opts } = setup(two);
+    writeFileSync(join(bins, 'agy.cap'), '');
+    await main(['start', 'g'], io(['y', 'n']).i, opts, repo);
+    rmSync(join(bins, 'agy.cap'));
+    const { i, out } = io(['y']);
+    expect(await main(['resume'], i, opts, repo)).toBe(0);
+    expect(out.join('\n')).toMatch(/Resuming t2/);
+    expect(out.join('\n')).toMatch(/Merged t1, t2 into main/);
+  });
+
+  it('resume says so when nothing is held', async () => {
+    const { repo, opts } = setup(two);
+    await main(['start', 'g'], io(['y', 'n']).i, opts, repo);
+    const { i, out } = io([]);
+    expect(await main(['resume'], i, opts, repo)).toBe(0);
+    expect(out.join('\n')).toMatch(/Nothing is on hold/);
   });
 
   it('no at the merge gate merges nothing', async () => {

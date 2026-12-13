@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { makePlan, runAll, mergeApproved, loadPlan, type EngineEvent } from '../src/orchestrate.js';
+import { makePlan, runAll, resumeHeld, mergeApproved, loadPlan, type EngineEvent } from '../src/orchestrate.js';
 import { readLedger } from '../src/ledger.js';
 import { setup, two } from './agents.js';
 
@@ -59,6 +59,22 @@ describe('orchestrate', () => {
     expect(st).toEqual({ t1: 'merged', t2: 'held', t3: 'held', t4: 'reviewed' });
     expect(events.some((e) => e.type === 'held' && e.agent === 'agy')).toBe(true);
     expect(readLedger(join(repo, 'orchestrator')).filter((e) => e.agent === 'agy' && e.kind === 'task').length).toBe(1);
+  });
+
+  it('resumes held jobs once the usage limit has passed, leaving finished work alone', async () => {
+    const { repo, bins, opts } = setup([
+      ...two,
+      { id: 't3', title: 'three', owner: 'agy', files: ['t3.txt'], dependsOn: ['t1'], doneCheck: null },
+      { id: 't4', title: 'four', owner: 'claude', files: ['t4.txt'], dependsOn: ['t1'], doneCheck: null },
+    ]);
+    writeFileSync(join(bins, 'agy.cap'), '');
+    const auto = { ...opts, approveMergeBetweenWaves: async () => true };
+    await runAll(repo, await makePlan(repo, 'g', opts), auto);
+    rmSync(join(bins, 'agy.cap'));
+    const plan = await resumeHeld(repo, loadPlan(repo), auto);
+    const st = Object.fromEntries(plan.subtasks.map((s) => [s.id, s.status]));
+    expect(st).toEqual({ t1: 'merged', t2: 'reviewed', t3: 'reviewed', t4: 'reviewed' });
+    expect(readFileSync(join(bins, 'claude.done'), 'utf8').trim().split('\n').sort()).toEqual(['t1', 't4']);
   });
 
   it('stops between waves when the user says no to the merge', async () => {

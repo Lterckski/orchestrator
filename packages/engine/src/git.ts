@@ -69,3 +69,10 @@ export async function removeWorktree(repo: string, id: string): Promise<void> {
   await gitOk(repo, 'worktree', 'remove', '--force', worktreeOf(repo, id));
   await git(repo, 'branch', '-d', `orch/${id}`);
 }
+
+/** Throw away an unfinished worktree and its branch, if they exist (a job stopped by a usage limit). */
+export async function discardWorktree(repo: string, id: string): Promise<void> {
+  await git(repo, 'worktree', 'remove', '--force', worktreeOf(repo, id));
+  await git(repo, 'worktree', 'prune');
+  await git(repo, 'branch', '-D', `orch/${id}`);
+}
