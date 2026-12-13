@@ -3,6 +3,11 @@ import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage, AgentChe
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export type Usage = { agy: QuotaBucket[]; claude: ClaudeUsage | null; claudeQuota: QuotaBucket[] };
+export type GoalNote = { at: string; goal: string };
+export type SidebarData = {
+  projects: { path: string; pinned: boolean; lastUsed: number; goals: GoalNote[] }[];
+  tasks: { path: string; goals: GoalNote[] }[];
+};
 export type RepoInfo = { repo: string; base: string; baseSha: string };
 
 function on<T>(channel: string, cb: (v: T) => void): () => void {
@@ -13,6 +18,8 @@ function on<T>(channel: string, cb: (v: T) => void): () => void {
 
 const api = {
   chooseRepo: (): Promise<string | null> => ipcRenderer.invoke('repo:choose'),
+  listSidebar: (): Promise<SidebarData> => ipcRenderer.invoke('sidebar:list'),
+  pinProject: (path: string, pinned: boolean): Promise<void> => ipcRenderer.invoke('project:pin', path, pinned),
   checkRepo: (dir: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('repo:check', dir),
   newTask: (goal: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('task:new', goal),
   showFolder: (dir: string): Promise<void> => ipcRenderer.invoke('folder:show', dir),

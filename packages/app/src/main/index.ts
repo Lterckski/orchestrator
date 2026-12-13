@@ -9,7 +9,7 @@ function createWindow(): void {
   const win = new BrowserWindow({
     width: 1100,
     height: 720,
-    minWidth: 760,
+    minWidth: 920,
     minHeight: 520,
     title: 'Orchestrator',
     backgroundColor: '#0f1115',

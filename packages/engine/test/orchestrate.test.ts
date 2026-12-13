@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readGoals } from '../src/projects.js';
 import { makePlan, runAll, resumeHeld, mergeApproved, loadPlan, type EngineEvent } from '../src/orchestrate.js';
 import { readLedger } from '../src/ledger.js';
 import { setup, two } from './agents.js';
@@ -13,6 +14,7 @@ describe('orchestrate', () => {
     expect(plan.subtasks.map((s) => [s.id, s.owner])).toEqual([['t1', 'claude'], ['t2', 'agy']]);
     expect(readFileSync(join(repo, 'orchestrator/plan.md'), 'utf8')).toContain('| t1 | one | claude |');
     expect(existsSync(join(bins, 'claude.done'))).toBe(false);
+    expect(readGoals(repo).map((g) => g.goal)).toEqual(['my goal']);
   });
 
   it('refuses a broken plan', async () => {
