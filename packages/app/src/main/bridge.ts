@@ -1,7 +1,7 @@
 import { ipcMain, shell, type WebContents } from 'electron';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { makePlan, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, newTaskFolder, tasksRoot, checkAgents, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent } from '@orchestrator/engine';
+import { makePlan, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -107,6 +107,12 @@ export function registerEngine(): void {
     claude: repo ? claudeRunUsage(stateDirOf(repo)) : null,
     claudeQuota: claudeQuota(),
   }));
+
+  // Only on the user's click: it sends claude one tiny message, which uses a sliver of the plan.
+  ipcMain.handle('usage:check-claude', async () => {
+    await checkClaudeLimits();
+    return claudeQuota();
+  });
 
   // Setup check: are claude and agy installed and signed in? Uses no usage, reads only exit codes.
   ipcMain.handle('agents:check', () => checkAgents());

@@ -32,6 +32,7 @@ const api = {
   readLedger: (repo: string): Promise<LedgerEntry[]> => ipcRenderer.invoke('ledger:read', repo),
   checkAgents: (): Promise<AgentCheck[]> => ipcRenderer.invoke('agents:check'),
   readUsage: (repo: string | null): Promise<Usage> => ipcRenderer.invoke('usage:read', repo),
+  checkClaude: (): Promise<QuotaBucket[]> => ipcRenderer.invoke('usage:check-claude'),
   onEvent: (cb: (e: EngineEvent) => void) => on('engine:event', cb),
   onPlan: (cb: (p: Plan) => void) => on('plan:update', cb),
   onGate: (cb: (g: { id: number; ids: string[] }) => void) => on('gate:between', cb),
