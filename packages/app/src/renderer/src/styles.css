@@ -308,3 +308,12 @@ textarea:focus-visible { outline: none; }
 .side-goal.more { color: var(--text-4); }
 .side-empty { font-size: 12px; padding: 4px 10px; }
 @media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
+
+/* First-launch setup card */
+.setup { max-width: 560px; margin: 0 auto 24px; padding: 16px 18px; border-radius: var(--r-md); background: rgba(226, 180, 92, 0.08); }
+.setup h2 { margin: 0 0 4px; font-size: 15px; }
+.setup-item { margin: 12px 0; }
+.setup-item p { margin: 0 0 6px; }
+.setup .cmd { display: flex; gap: 10px; align-items: center; }
+.setup .cmd code { flex: 1; padding: 6px 8px; border-radius: var(--r-sm); background: rgba(0, 0, 0, 0.25); user-select: all; overflow-wrap: anywhere; }
+.setup-item .faint { margin: 6px 0 0; }

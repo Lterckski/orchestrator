@@ -44,8 +44,10 @@ export async function runClaude(run: ClaudeRun): Promise<AgentResult> {
   const response = parsed.result ?? '';
   const status = parsed.subtype ?? 'UNKNOWN';
   const denied = (parsed.permission_denials?.length ?? 0) > 0;
-  // Leave the rate_limit_event lines out: their field names would match the cap pattern on every run.
-  const text = other + r.stderr;
+  // Look for limit wording only in claude's own error text, never in the job's transcript:
+  // a job that writes rate-limit code (or prints "429") must not count as a usage limit.
+  const errorText = Object.keys(parsed).length ? (parsed.is_error ? String(parsed.result ?? '') : '') : other;
+  const text = errorText + '\n' + r.stderr;
   const rejected = limits?.status === 'rejected';
 
   let outcome: AgentResult['outcome'];

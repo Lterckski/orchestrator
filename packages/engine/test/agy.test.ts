@@ -54,6 +54,12 @@ describe('runAgy', () => {
     expect(r.outcome).toBe('cap');
   });
 
+  it('does not mistake a failed job that talks about rate limits for the usage cap', async () => {
+    const { dir, bin, state } = setup(`echo '{"status":"ERROR","response":"I added a 429 rate limit and quota check but the tests fail"}'; exit 1`);
+    const r = await runAgy({ id: 't5', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
+    expect(r.outcome).toBe('failed');
+  });
+
   it('treats SUCCESS with an empty answer as a failure, and notes a refused command', async () => {
     const { dir, bin, state } = setup(`echo '{"status":"SUCCESS","response":""}'; echo "tool auto-denied" >&2`);
     const r = await runAgy({ id: 't4', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
