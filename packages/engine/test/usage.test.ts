@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseAgyUsage, agyUsage, claudeRunUsage } from '../src/usage.js';
+import { parseAgyUsage, agyUsage, claudeRunUsage, claudeQuota } from '../src/usage.js';
 import { fakeBin, tempDir } from './fakes.js';
 
 // Shape copied from a real `agy usage --json` (agy 1.5.25), trimmed.
@@ -71,5 +71,18 @@ describe('claude run usage', () => {
 
   it('is zero before any run', () => {
     expect(claudeRunUsage(tempDir())).toEqual({ runs: 0, costUsd: 0, inputTokens: 0, outputTokens: 0 });
+  });
+});
+
+describe('claude quota', () => {
+  it('turns the last reported windows into "left" buckets, dropping ones that already reset', () => {
+    const home = tempDir();
+    const future = Math.floor(Date.now() / 1000) + 3600;
+    writeFileSync(join(home, 'claude-limits.json'), JSON.stringify({ at: 'x', windows: { five_hour: { utilization: 0.44, resetsAt: future }, seven_day: { utilization: 0.51, resetsAt: 1000 } } }));
+    expect(claudeQuota(home)).toEqual([{ window: '5h', label: '5-hour', left: 0.56, resetsAt: new Date(future * 1000).toISOString() }]);
+  });
+
+  it('is empty when no claude run has reported limits yet', () => {
+    expect(claudeQuota(tempDir())).toEqual([]);
   });
 });
