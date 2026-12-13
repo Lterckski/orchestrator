@@ -12,7 +12,7 @@ prompt="$2"
 id=$(printf '%s' "$prompt" | sed -n 's/^Task \\(t[0-9]*\\):.*/\\1/p' | head -1)
 case "$*" in
   *"${planFlag}"*)
-    if printf '%s' "$prompt" | grep -q 'You are planning'; then cat "$bins/plan.response"; exit 0; fi
+    if printf '%s' "$prompt" | grep -q 'You are planning'; then [ -f "$bins/plan.delay" ] && sleep "$(cat "$bins/plan.delay")"; cat "$bins/plan.response"; exit 0; fi
     n=$(cat "$bins/${name}.reviews" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$bins/${name}.reviews"
     v=PASS; [ -f "$bins/${name}.changes-once" ] && [ $n = 1 ] && v=CHANGES
     printf '%s' '${wrap('VERDICT: VV')}' | sed "s/VV/$v/"; exit 0;;
