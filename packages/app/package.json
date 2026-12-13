@@ -6,12 +6,13 @@
   "license": "MIT",
   "main": "out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "npm run electron:ensure && electron-vite dev",
     "build": "electron-vite build",
-    "start": "electron-vite preview",
+    "start": "npm run electron:ensure && electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:e2e": "electron-vite build && playwright test",
-    "dist:mac": "electron-vite build && electron-builder --mac --publish never"
+    "dist:mac": "electron-vite build && electron-builder --mac --publish never",
+    "electron:ensure": "node -e \"require('electron')\""
   },
   "devDependencies": {
     "@orchestrator/engine": "*",
