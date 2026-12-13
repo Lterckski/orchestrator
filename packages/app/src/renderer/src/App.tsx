@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
-import type { Plan, EngineEvent, Owner, Subtask } from '@orchestrator/engine';
+import type { Plan, EngineEvent, Owner, Subtask, AgentCheck } from '@orchestrator/engine';
 import type { RepoInfo } from '../../preload/index';
 import { Lanes } from './Lanes';
 import { MergeScreen } from './MergeScreen';
 import { Meters } from './Meters';
 import { Office } from './Office';
+import { Setup } from './Setup';
 import { Working } from './Working';
 import { deskReducer, emptyDesks } from './desks';
 
@@ -23,6 +24,12 @@ export function App() {
   const [notices, setNotices] = useState<string[]>([]);
   const [gate, setGate] = useState<{ id: number; ids: string[] } | null>(null);
   const [merged, setMerged] = useState<string[]>([]);
+  const [checks, setChecks] = useState<AgentCheck[] | null>(null);
+  const recheck = () => api.checkAgents().then(setChecks);
+  const agentsReady = !!checks && checks.every((c) => c.ok);
+  useEffect(() => {
+    recheck();
+  }, []);
   const [desks, deskEvent] = useReducer(deskReducer, undefined, emptyDesks);
   const [view, setView] = useState<'board' | 'office'>(() => (localStorage.getItem('view') === 'office' ? 'office' : 'board'));
   const pickView = (v: 'board' | 'office') => (setView(v), localStorage.setItem('view', v));
@@ -56,7 +63,7 @@ export function App() {
   }
 
   async function makePlan() {
-    if ((!repo && !taskMode) || !goal.trim()) return;
+    if ((!repo && !taskMode) || !goal.trim() || !agentsReady) return;
     setStage('planning');
     setError('');
     let dir = repo?.repo;
@@ -153,6 +160,7 @@ export function App() {
 
       {(stage === 'start' || stage === 'planning') && (
         <main className="goal">
+          {checks && stage === 'start' && <Setup checks={checks} onRecheck={recheck} />}
           {!repo && !taskMode ? (
             <section className="intro">
               <h1>Two agents, one goal.</h1>
@@ -198,7 +206,7 @@ export function App() {
               />
               <div className="row">
                 {stage === 'planning' ? <Working kind="planning" /> : <span className="faint">Claude plans it first, without changing anything. ⌘↵</span>}
-                <button className="primary" onClick={makePlan} disabled={!goal.trim() || stage === 'planning'} hidden={stage === 'planning'}>
+                <button className="primary" onClick={makePlan} disabled={!goal.trim() || !agentsReady || stage === 'planning'} hidden={stage === 'planning'}>
                   Make a plan
                 </button>
               </div>

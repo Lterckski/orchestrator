@@ -1,7 +1,7 @@
 import { ipcMain, shell, type WebContents } from 'electron';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { makePlan, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, newTaskFolder, tasksRoot, type Plan, type EngineEvent } from '@orchestrator/engine';
+import { makePlan, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, newTaskFolder, tasksRoot, checkAgents, type Plan, type EngineEvent } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -90,6 +90,9 @@ export function registerEngine(): void {
     claude: repo ? claudeRunUsage(stateDirOf(repo)) : null,
     claudeQuota: claudeQuota(),
   }));
+
+  // Setup check: are claude and agy installed and signed in? Uses no usage, reads only exit codes.
+  ipcMain.handle('agents:check', () => checkAgents());
 
   ipcMain.handle('ledger:read', (_e, repo: string) => readLedger(stateDirOf(repo)));
 }
