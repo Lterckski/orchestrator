@@ -5,6 +5,7 @@ import { Lanes } from './Lanes';
 import { MergeScreen } from './MergeScreen';
 import { Meters } from './Meters';
 import { Office } from './Office';
+import { Working } from './Working';
 import { deskReducer, emptyDesks } from './desks';
 
 type Stage = 'start' | 'planning' | 'plan' | 'running' | 'merge' | 'done';
@@ -173,8 +174,8 @@ export function App() {
           ) : (
             <section className="compose">
               {repo ? (
-                <p className="ready" data-testid="repo-status">
-                  Ready: <code>{repo.repo}</code> on <code>{repo.base}</code> @ {repo.baseSha.slice(0, 7)}
+                <p className="ready" data-testid="repo-status" title={repo.repo}>
+                  <span className="ok-dot" aria-hidden /> Ready: <b>{repo.repo.split('/').pop()}</b> on <code>{repo.base}</code>
                 </p>
               ) : (
                 <p className="task-note">
@@ -195,9 +196,9 @@ export function App() {
                 disabled={stage === 'planning'}
               />
               <div className="row">
-                <span className="faint">Claude plans it read-only first. ⌘↵</span>
-                <button className="primary" onClick={makePlan} disabled={!goal.trim() || stage === 'planning'}>
-                  {stage === 'planning' ? 'Planning…' : 'Make a plan'}
+                {stage === 'planning' ? <Working kind="planning" /> : <span className="faint">Claude plans it first, without changing anything. ⌘↵</span>}
+                <button className="primary" onClick={makePlan} disabled={!goal.trim() || stage === 'planning'} hidden={stage === 'planning'}>
+                  Make a plan
                 </button>
               </div>
             </section>
@@ -208,10 +209,11 @@ export function App() {
       {plan && stage === 'plan' && (
         <main className="stage">
           <div className="stage-head">
-            <div>
-              <h2>{plan.goal}</h2>
-              <p className="faint">
-                {plan.subtasks.length} jobs · Claude {counts.claude} · agy {counts.agy} · each one is reviewed by the other side
+            <div className="head-text">
+              <p className="eyebrow">The plan</p>
+              <Goal text={plan.goal} />
+              <p className="faint summary">
+                {plan.subtasks.length} jobs: Claude takes {counts.claude}, Antigravity takes {counts.agy}. Each side reviews the other's work.
               </p>
             </div>
             <div className="actions">
@@ -221,16 +223,17 @@ export function App() {
               </button>
             </div>
           </div>
-          <Lanes plan={plan} activity={{}} />
+          <Lanes plan={plan} activity={{}} live={false} />
         </main>
       )}
 
       {plan && stage === 'running' && (
         <main className="stage">
           <div className="stage-head">
-            <div>
-              <h2>{plan.goal}</h2>
-              <p className="faint live">Running side by side…</p>
+            <div className="head-text">
+              <p className="eyebrow">Running side by side</p>
+              <Goal text={plan.goal} />
+              <Working kind="running" />
             </div>
             <div className="view-switch" role="group" aria-label="View">
               <button aria-pressed={view === 'board'} onClick={() => pickView('board')}>
@@ -286,6 +289,22 @@ export function App() {
         </main>
       )}
       <Meters repo={repo?.repo ?? null} />
+    </div>
+  );
+}
+
+/** Long goals are clamped to a few lines, with a toggle to read the whole thing. */
+function Goal({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 160;
+  return (
+    <div className="goal-text">
+      <h2 className={long && !open ? 'clamped' : ''}>{text}</h2>
+      {long && (
+        <button className="link" onClick={() => setOpen(!open)}>
+          {open ? 'Show less' : 'Show the whole goal'}
+        </button>
+      )}
     </div>
   );
 }
