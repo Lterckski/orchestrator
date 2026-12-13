@@ -7,6 +7,7 @@ import { addWorktree, commitAll, diffAgainst, merge, preflight, removeWorktree, 
 import { nextWave, renderPlanMd, validatePlan, type Owner, type Plan, type Subtask } from './plan.js';
 import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief } from './prompts.js';
 import type { AgentResult } from './types.js';
+import { noteGoal } from './projects.js';
 
 export type EngineEvent =
   | { type: 'status'; id: string; status: Subtask['status']; note?: string }
@@ -49,6 +50,7 @@ export async function makePlan(dir: string, goal: string, opts: EngineOptions = 
   if (!plan) throw new Error(`The plan has problems:\n- ${errors.join('\n- ')}`);
   plan.goal = goal;
   savePlan(repo, plan);
+  noteGoal(repo, goal);
   return plan;
 }
 
