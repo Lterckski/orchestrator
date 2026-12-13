@@ -53,6 +53,14 @@ describe('runClaude', () => {
     expect(r.outcome).toBe('cap');
   });
 
+  it('does not mistake a failed job that talks about rate limits for the usage limit', async () => {
+    const { dir, bin, state } = setup(
+      `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Adding a 429 rate limit and quota check"}]}}'; echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"tests failed"}'; exit 1`,
+    );
+    const r = await runClaude({ id: 't5', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
+    expect(r.outcome).toBe('failed');
+  });
+
   it('notes refused commands and logs one ledger line', async () => {
     const { dir, bin, state } = setup(`echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","permission_denials":[{"tool_name":"Bash"}]}'`);
     const r = await runClaude({ id: 't3', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
