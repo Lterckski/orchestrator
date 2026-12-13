@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runClaude } from '../src/claude.js';
+import { runClaude, checkClaudeLimits } from '../src/claude.js';
 import { readLedger } from '../src/ledger.js';
 import { fakeBin, tempDir } from './fakes.js';
 
@@ -99,6 +99,35 @@ describe('runClaude', () => {
     try {
       await runClaude({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
       expect(existsSync(join(dir, 'home', 'claude-limits.json'))).toBe(false);
+    } finally {
+      delete process.env.ORCH_HOME;
+    }
+  });
+});
+
+describe('checkClaudeLimits', () => {
+  it('sends one tiny read-only message from the orchestrator folder and saves the limits', async () => {
+    const line = '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":1797185400}}}}';
+    const { dir, bin, args } = setup(`pwd > "$(dirname "$0")/cwd"; echo '${line}'; ${ok}`);
+    const home = join(dir, 'home');
+    process.env.ORCH_HOME = home;
+    try {
+      expect(await checkClaudeLimits(bin)).toBe(true);
+      const a = args();
+      expect(a[a.indexOf('--permission-mode') + 1]).toBe('plan');
+      expect(a[a.indexOf('--max-turns') + 1]).toBe('1');
+      expect(readFileSync(join(dir, 'cwd'), 'utf8').trim()).toMatch(/home$/);
+      expect(JSON.parse(readFileSync(join(home, 'claude-limits.json'), 'utf8')).windows.five_hour.utilization).toBe(0.2);
+    } finally {
+      delete process.env.ORCH_HOME;
+    }
+  });
+
+  it('says so when claude reports no limits', async () => {
+    const { dir, bin } = setup(ok);
+    process.env.ORCH_HOME = join(dir, 'home');
+    try {
+      expect(await checkClaudeLimits(bin)).toBe(false);
     } finally {
       delete process.env.ORCH_HOME;
     }

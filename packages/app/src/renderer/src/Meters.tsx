@@ -11,12 +11,19 @@ function refillTime(iso: string): string {
   return d.toLocaleString([], soon ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 }
 
-const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 
-/** Gauge strip along the bottom: agy quota left, and what Claude has used in this project. */
+/** Gauge strip along the bottom: agy and Claude plan quota left (account-wide), plus Claude runs in this project. */
 export function Meters({ repo }: { repo: string | null }) {
   const api = window.orchestrator;
   const [usage, setUsage] = useState<Usage | null>(null);
+  const [checking, setChecking] = useState<'idle' | 'busy' | 'none'>('idle');
+
+  const check = async () => {
+    setChecking('busy');
+    const quota = await api.checkClaude();
+    setUsage((u) => (u ? { ...u, claudeQuota: quota } : u));
+    setChecking(quota.length ? 'idle' : 'none');
+  };
 
   useEffect(() => {
     let live = true;
@@ -44,14 +51,26 @@ export function Meters({ repo }: { repo: string | null }) {
         <span className="who">Claude</span>
         {usage && usage.claudeQuota.length > 0 ? (
           <Buckets who="claude" buckets={usage.claudeQuota} />
-        ) : !repo || !claude ? (
-          <span className="faint">Pick a project to see its usage</span>
-        ) : claude.runs === 0 ? (
-          <span className="faint">No Claude runs in this project yet</span>
         ) : (
           <>
-            <span className="num">{claude.runs} {claude.runs === 1 ? 'run' : 'runs'}</span>
-            {claude.inputTokens + claude.outputTokens > 0 && <span className="faint">· {tokens(claude.inputTokens + claude.outputTokens)} tokens</span>}
+            <span className="faint">
+              {checking === 'busy' ? 'Checking…' : checking === 'none' ? 'Claude sent no limits' : 'Fills in after a Claude job'}
+            </span>
+            {checking !== 'busy' && (
+              <button
+                type="button"
+                className="link"
+                onClick={check}
+                title="Sends Claude one tiny message to read your plan's 5-hour and weekly limits. It uses a sliver of your allowance."
+              >
+                Check now
+              </button>
+            )}
+          </>
+        )}
+        {repo && claude && claude.runs > 0 && (
+          <>
+            <span className="num">· {claude.runs} {claude.runs === 1 ? 'run' : 'runs'} here</span>
             {claude.costUsd > 0 && <span className="faint" title="What these runs would cost at API list prices. On a Pro or Max plan you are not billed this.">
               · ${claude.costUsd.toFixed(2)} at list price
             </span>}
