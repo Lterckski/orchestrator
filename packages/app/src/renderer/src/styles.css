@@ -277,3 +277,5 @@ textarea:focus-visible { outline: none; }
 .working .secs { color: var(--text-4); font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: reduce) { .working .dots i { animation: none; opacity: 0.8; } }
+.track.claude .fill { background: var(--claude); }
+.gauge-group[data-testid='claude-usage'] { justify-content: flex-end; }

@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage } from '@orchestrator/engine';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
-export type Usage = { agy: QuotaBucket[]; claude: ClaudeUsage | null };
+export type Usage = { agy: QuotaBucket[]; claude: ClaudeUsage | null; claudeQuota: QuotaBucket[] };
 export type RepoInfo = { repo: string; base: string; baseSha: string };
 
 function on<T>(channel: string, cb: (v: T) => void): () => void {

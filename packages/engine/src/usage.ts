@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runProcess } from './proc.js';
 import { agyBin } from './agy.js';
+import { orchHome } from './claude.js';
 
 export interface QuotaBucket {
   window: '5h' | 'weekly' | string;
@@ -68,4 +69,27 @@ export function claudeRunUsage(stateDir: string): ClaudeUsage {
   }
   total.costUsd = Math.round(total.costUsd * 1e6) / 1e6;
   return total;
+}
+
+const CLAUDE_WINDOWS: Record<string, { window: string; label: string }> = {
+  five_hour: { window: '5h', label: '5-hour' },
+  seven_day: { window: 'weekly', label: 'Weekly' },
+};
+
+/**
+ * Claude plan usage left, from the last claude run's own report (its rate_limit_event).
+ * It refreshes whenever a claude job runs; a window whose reset time has passed is dropped.
+ */
+export function claudeQuota(home = orchHome()): QuotaBucket[] {
+  const f = join(home, 'claude-limits.json');
+  if (!existsSync(f)) return [];
+  try {
+    const { windows } = JSON.parse(readFileSync(f, 'utf8')) as { windows: Record<string, { utilization: number; resetsAt: number }> };
+    const now = Date.now() / 1000;
+    return Object.entries(CLAUDE_WINDOWS)
+      .filter(([k]) => windows[k] && windows[k].resetsAt > now)
+      .map(([k, w]) => ({ ...w, left: Math.round((1 - windows[k].utilization) * 1e4) / 1e4, resetsAt: new Date(windows[k].resetsAt * 1000).toISOString() }));
+  } catch {
+    return [];
+  }
 }

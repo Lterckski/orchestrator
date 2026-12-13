@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runClaude } from '../src/claude.js';
 import { readLedger } from '../src/ledger.js';
@@ -58,5 +58,41 @@ describe('runClaude', () => {
     const r = await runClaude({ id: 't3', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
     expect(r.denied).toBe(true);
     expect(readLedger(state)[0]).toMatchObject({ id: 't3', agent: 'claude', kind: 'task', outcome: 'done' });
+  });
+
+  it('reads the streamed result and saves the plan limits it reports', async () => {
+    const stream = [
+      '{"type":"system","subtype":"init"}',
+      '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.44,"resetsAt":1797185400,"status":"allowed"},"seven_day":{"utilization":0.51,"resetsAt":1797321600,"status":"allowed"}}}}',
+      '{"type":"result","subtype":"success","is_error":false,"result":"streamed","total_cost_usd":0.01}',
+    ];
+    const { dir, bin, state, args } = setup(stream.map((l) => `echo '${l}'`).join('\n'));
+    const home = join(dir, 'home');
+    process.env.ORCH_HOME = home;
+    try {
+      const r = await runClaude({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
+      expect(r.outcome).toBe('done');
+      expect(r.response).toBe('streamed');
+      expect(args()[args().indexOf('--output-format') + 1]).toBe('stream-json');
+      expect(args()).toContain('--verbose');
+      // The saved run file is the result itself, so usage totals keep working.
+      expect(JSON.parse(readFileSync(join(state, 'runs', 't1.task.claude.json'), 'utf8')).total_cost_usd).toBe(0.01);
+      const limits = JSON.parse(readFileSync(join(home, 'claude-limits.json'), 'utf8'));
+      expect(limits.windows.five_hour).toEqual({ utilization: 0.44, resetsAt: 1797185400 });
+      expect(limits.windows.seven_day.utilization).toBe(0.51);
+    } finally {
+      delete process.env.ORCH_HOME;
+    }
+  });
+
+  it('writes no limits file when the run reports none', async () => {
+    const { dir, bin, state } = setup(ok);
+    process.env.ORCH_HOME = join(dir, 'home');
+    try {
+      await runClaude({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
+      expect(existsSync(join(dir, 'home', 'claude-limits.json'))).toBe(false);
+    } finally {
+      delete process.env.ORCH_HOME;
+    }
   });
 });
