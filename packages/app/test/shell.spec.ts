@@ -24,7 +24,7 @@ async function launch(testRepo: string) {
 
 test('opens the window and checks a clean repo through the engine', async () => {
   const { app, page } = await launch(repo());
-  await expect(page).toHaveTitle('Orchestrator');
+  await expect(page).toHaveTitle('Cadre');
   await page.getByRole('button', { name: 'Choose project folder' }).click();
   await expect(page.getByTestId('repo-status')).toContainText('Ready:');
   await expect(page.getByTestId('repo-status')).toContainText('main');
