@@ -1,7 +1,7 @@
-# Orchestrator
+# Cadre
 
 ## What we're building
-An open-source desktop app (Electron + React + TypeScript, Mac first) that takes a coding goal, plans it, splits the jobs between Claude Code (`claude`) and Google's Antigravity CLI (`agy`) running side by side in separate git worktrees, has each side review the other's work, and asks me before merging. Under the app sits an engine: its own TypeScript npm package with a CLI. Public name not chosen yet; use "orchestrator" until then.
+An open-source desktop app (Electron + React + TypeScript, Mac first) that takes a coding goal, plans it, splits the jobs between Claude Code (`claude`) and Google's Antigravity CLI (`agy`) running side by side in separate git worktrees, has each side review the other's work, and asks me before merging. Under the app sits an engine: its own TypeScript npm package with a CLI. The public name is Cadre. The GitHub repo, the npm packages and the CLI are still called "orchestrator" for now.
 
 ## Hard rules (never break these)
 - Only start the official, unmodified `claude` and `agy` commands, each signed in by the user. Never read, copy, store or forward login (OAuth) tokens.

@@ -1,4 +1,4 @@
-# orchestrator
+# Cadre
 
 A desktop app that takes your coding goal, plans it, and has Claude Code and Google's Antigravity CLI work on it side by side, each reviewing the other's work, with nothing merged until you approve.
 
