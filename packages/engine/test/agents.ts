@@ -9,6 +9,7 @@ const common = (name: string, planFlag: string, wrap: (text: string) => string) 
 bins=$(dirname "$0")
 [ -f "$bins/${name}.signed-out" ] && { [ "$1" = usage ] || [ "$1" = auth ]; } && exit 1
 [ "$1" = auth ] && exit 0
+[ "$1" = models ] && { cat "$bins/${name}.models" 2>/dev/null; exit 0; }
 [ "$1" = usage ] && { cat "$bins/${name}.usage" 2>/dev/null || echo '{}'; exit 0; }
 prompt="$2"
 id=$(printf '%s' "$prompt" | sed -n 's/^Task \\(t[0-9]*\\):.*/\\1/p' | head -1)

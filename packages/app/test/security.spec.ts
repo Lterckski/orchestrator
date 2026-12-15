@@ -16,7 +16,8 @@ async function open() {
 
 test('a plan sent from the renderer is ignored: main runs the plan it made', async () => {
   const { s, app, page } = await open();
-  await page.getByRole('button', { name: 'Choose project folder' }).click();
+  await page.getByRole('button', { name: 'Project or folder' }).click();
+  await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
   await page.getByLabel('What should get done?').fill('add two files');
   await page.getByRole('button', { name: 'Make a plan' }).click();
   await expect(page.getByRole('button', { name: 'Approve and start' })).toBeVisible();

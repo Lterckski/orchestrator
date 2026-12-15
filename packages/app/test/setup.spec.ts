@@ -18,7 +18,8 @@ test('shows how to fix a missing or signed-out agent, and blocks planning until 
   await expect(card).toContainText('https://claude.ai/install.sh');
   await expect(card).toContainText('Antigravity CLI is not signed in');
 
-  await page.getByRole('button', { name: 'Choose project folder' }).click();
+  await page.getByRole('button', { name: 'Project or folder' }).click();
+  await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
   await page.getByLabel('What should get done?').fill('add two files');
   await expect(page.getByRole('button', { name: 'Make a plan' })).toBeDisabled();
   await app.close();
@@ -36,7 +37,8 @@ test('the setup card stays away when both agents are ready, and "Check again" cl
   rmSync(join(s.bins, 'agy.signed-out'));
   await page.getByRole('button', { name: 'Check again' }).click();
   await expect(page.getByTestId('setup')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Choose project folder' }).click();
+  await page.getByRole('button', { name: 'Project or folder' }).click();
+  await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
   await page.getByLabel('What should get done?').fill('add two files');
   await expect(page.getByRole('button', { name: 'Make a plan' })).toBeEnabled();
   await app.close();
