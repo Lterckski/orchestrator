@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { runAgy } from '../src/agy.js';
+import { runAgy, agyModels } from '../src/agy.js';
 import { readLedger } from '../src/ledger.js';
 import { fakeBin, tempDir } from './fakes.js';
 
@@ -24,6 +24,13 @@ describe('runAgy', () => {
     expect(readFileSync(join(dir, 'agy.cwd'), 'utf8').trim()).toBe(realpathSync(dir));
     const a = args();
     expect(a.slice(0, 6)).toEqual(['-p', 'do it', '--output-format', 'json', '--mode', 'accept-edits']);
+  });
+
+  it('passes the chosen model and effort', async () => {
+    const { dir, bin, state, args } = setup(ok);
+    await runAgy({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin, settings: { model: 'gemini-3.1-pro', effort: 'high' } });
+    expect(args()[args().indexOf('--model') + 1]).toBe('gemini-3.1-pro');
+    expect(args()[args().indexOf('--effort') + 1]).toBe('high');
   });
 
   it('runs reviews read-only in plan mode', async () => {
@@ -81,5 +88,19 @@ describe('runAgy', () => {
     expect(readFileSync(join(state, 'runs', 't1.task.json'), 'utf8')).toContain('SUCCESS');
     const [entry] = readLedger(state);
     expect(entry).toMatchObject({ id: 't1', agent: 'agy', kind: 'task', outcome: 'done', cap_hit: false, agy_status: 'SUCCESS' });
+  });
+});
+
+describe('agyModels', () => {
+  it('lists the model names agy prints, skipping headings and blank lines', async () => {
+    const dir = tempDir();
+    const bin = fakeBin(dir, 'agy', `printf 'Available models:\\n\\n  gemini-3.1-pro (default)\\n* gemini-3.5-flash   Fast\\n  claude-opus\\n'`);
+    expect(await agyModels(bin)).toEqual(['gemini-3.1-pro', 'gemini-3.5-flash', 'claude-opus']);
+    expect(readFileSync(join(dir, 'agy.args'), 'utf8').trim()).toBe('models');
+  });
+
+  it('gives an empty list when agy fails', async () => {
+    const dir = tempDir();
+    expect(await agyModels(fakeBin(dir, 'agy', 'echo nope; exit 1'))).toEqual([]);
   });
 });

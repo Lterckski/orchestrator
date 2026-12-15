@@ -17,6 +17,18 @@ describe('orchestrate', () => {
     expect(readGoals(repo).map((g) => g.goal)).toEqual(['my goal']);
   });
 
+  it("starts each agent with the model and effort chosen for it, for planning, jobs and reviews", async () => {
+    const { repo, bins, opts } = setup(two);
+    const agents = { claude: { model: 'opus', effort: 'high' }, agy: { model: 'gemini-3.1-pro', effort: 'low' } };
+    const args = (n: string) => readFileSync(join(bins, `${n}.args`), 'utf8').split('\n');
+    const plan = await makePlan(repo, 'g', { ...opts, agents });
+    expect(args('claude')[args('claude').indexOf('--model') + 1]).toBe('opus');
+    await runAll(repo, plan, { ...opts, agents });
+    expect(args('claude')[args('claude').indexOf('--effort') + 1]).toBe('high');
+    expect(args('agy')[args('agy').indexOf('--model') + 1]).toBe('gemini-3.1-pro');
+    expect(args('agy')[args('agy').indexOf('--effort') + 1]).toBe('low');
+  });
+
   it('refuses a broken plan', async () => {
     const { repo, opts } = setup([two[0]]);
     await expect(makePlan(repo, 'g', opts)).rejects.toThrow(/2 to 6/);

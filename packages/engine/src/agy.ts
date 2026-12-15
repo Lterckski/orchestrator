@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { runProcess } from './proc.js';
 import { appendLedger } from './ledger.js';
-import { CAP_PATTERN, DENIED_COMMANDS, checkPrograms, type AgentResult } from './types.js';
+import { CAP_PATTERN, DENIED_COMMANDS, agentFlags, checkPrograms, type AgentResult, type AgentSettings } from './types.js';
 
 export interface AgyRun {
   id: string;
@@ -15,6 +15,8 @@ export interface AgyRun {
   allowCommand?: string;
   bin?: string;
   timeoutMs?: number;
+  /** Model and effort the user picked for agy. */
+  settings?: AgentSettings;
 }
 
 const READ_ONLY = ['ls', 'cat', 'head', 'tail', 'grep', 'find', 'wc', 'pwd'];
@@ -41,6 +43,7 @@ export async function runAgy(run: AgyRun): Promise<AgentResult> {
     '--mode', mode,
     '--settings', agySettings(run.kind, run.allowCommand),
     '--print-timeout', '20m',
+    ...agentFlags(run.settings),
   ];
   const start = new Date().toISOString();
   let r = await runProcess(bin, args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 25 * 60_000 });
@@ -76,4 +79,17 @@ export async function runAgy(run: AgyRun): Promise<AgentResult> {
     outcome, cap_hit: outcome === 'cap', agy_status: status, denied,
   });
   return { outcome, response, status, denied, rawOut: r.stdout, rawErr: r.stderr };
+}
+
+/** The models `agy models` lists for this account (one name per line; headings and notes skipped). Empty if agy fails. */
+export async function agyModels(bin = agyBin()): Promise<string[]> {
+  let r = await runProcess(bin, ['models'], { cwd: homedir(), timeoutMs: 30_000 });
+  if (r.code === 127 && bin === 'agy') r = await runProcess(join(homedir(), '.local/bin/agy'), ['models'], { cwd: homedir(), timeoutMs: 30_000 });
+  if (r.code !== 0) return [];
+  const names: string[] = [];
+  for (const line of r.stdout.split('\n')) {
+    const word = line.replace(/^[\s*>•-]+/, '').split(/\s/)[0];
+    if (/^[a-z0-9][a-z0-9._-]*-[a-z0-9._-]+$/i.test(word) && !names.includes(word)) names.push(word);
+  }
+  return names;
 }

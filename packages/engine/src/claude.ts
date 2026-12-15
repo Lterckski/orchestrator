@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { runProcess } from './proc.js';
 import { appendLedger } from './ledger.js';
-import { CAP_PATTERN, DENIED_COMMANDS, checkPrograms, type AgentResult, type RunKind } from './types.js';
+import { CAP_PATTERN, DENIED_COMMANDS, agentFlags, checkPrograms, type AgentResult, type AgentSettings, type RunKind } from './types.js';
 
 export interface ClaudeRun {
   id: string;
@@ -15,6 +15,8 @@ export interface ClaudeRun {
   allowCommand?: string;
   bin?: string;
   timeoutMs?: number;
+  /** Model and effort the user picked for Claude. */
+  settings?: AgentSettings;
 }
 
 export function claudeBin(): string {
@@ -26,7 +28,7 @@ const CLAUDE_CAP = /limit reached|hit your limit/i;
 /** Run the official claude CLI headless, signed in by the user. Tasks may edit; reviews and plans are read-only. */
 export async function runClaude(run: ClaudeRun): Promise<AgentResult> {
   // stream-json also carries the plan's usage limits (rate_limit_event), which feed the Claude meter.
-  const args = ['-p', run.prompt, '--output-format', 'stream-json', '--verbose'];
+  const args = ['-p', run.prompt, '--output-format', 'stream-json', '--verbose', ...agentFlags(run.settings)];
   if (run.kind === 'task') {
     args.push('--permission-mode', 'acceptEdits');
     const allowed = run.allowCommand ? checkPrograms(run.allowCommand) : [];

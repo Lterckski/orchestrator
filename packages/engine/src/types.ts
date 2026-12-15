@@ -38,3 +38,20 @@ export function checkPrograms(check: string): string[] {
   }
   return out;
 }
+
+/** The model and effort level the user picked for one agent. Empty means the CLI's own default. */
+export interface AgentSettings {
+  model?: string;
+  effort?: string;
+}
+
+/** A model or effort name: letters, digits, dot, dash, underscore, never starting with a dash (so it can't become another flag). */
+const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/** --model / --effort flags for claude or agy. Both CLIs use the same flag names. Anything unusual is dropped. */
+export function agentFlags(s: AgentSettings | undefined): string[] {
+  const out: string[] = [];
+  if (s?.model && NAME.test(s.model)) out.push('--model', s.model);
+  if (s?.effort && NAME.test(s.effort)) out.push('--effort', s.effort);
+  return out;
+}
