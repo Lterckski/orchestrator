@@ -72,7 +72,7 @@ button.primary:hover:not(:disabled) { background: #fff; }
 .ok-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--pass); vertical-align: middle; margin-right: 2px; }
 
 /* Start screen: greeting, one goal box, quiet pickers under it. */
-.home { position: relative; z-index: 30; width: min(680px, 100%); display: flex; flex-direction: column; gap: 14px; margin-top: -6vh; }
+.home { position: relative; z-index: 30; width: min(680px, 100%); display: flex; flex-direction: column; gap: 14px; margin-top: -16vh; }
 .greet { display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: 14px; font-family: 'New York', ui-serif, Georgia, serif; font-size: 38px; font-weight: 400; letter-spacing: -0.01em; }
 .mark.big { gap: 5px; }
 .mark.big .dot { width: 13px; height: 13px; }
@@ -91,8 +91,8 @@ button.quiet svg { color: var(--text-4); }
 button.quiet .faint { margin-left: 2px; }
 .menu { position: absolute; top: calc(100% + 6px); z-index: 50; min-width: 200px; max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; padding: 5px; background: var(--desk-raised); border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--rule-strong), 0 12px 32px rgba(0, 0, 0, 0.45); transform-origin: top left; animation: menu-in 140ms var(--ease); }
 .menu.start { left: 0; }
-.menu.end { right: 0; top: auto; bottom: calc(100% + 6px); transform-origin: bottom right; }
-.menu button { background: none; box-shadow: none; text-align: left; padding: 7px 10px; font-weight: 400; display: flex; flex-direction: column; gap: 2px; }
+.menu.end { right: 0; transform-origin: top right; }
+.menu button { background: none; box-shadow: none; text-align: left; padding: 6px 10px; font-weight: 400; display: flex; flex-direction: column; gap: 2px; }
 .menu button:hover { background: rgba(255, 255, 255, 0.06); }
 .menu button .faint { font-size: 12px; }
 .menu button[aria-checked='true'] { color: var(--text); font-weight: 500; }
