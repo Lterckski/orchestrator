@@ -91,13 +91,15 @@ button.quiet svg { color: var(--text-4); }
 button.quiet .faint { margin-left: 2px; }
 .menu { position: absolute; top: calc(100% + 6px); z-index: 50; min-width: 200px; max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; padding: 5px; background: var(--desk-raised); border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--rule-strong), 0 12px 32px rgba(0, 0, 0, 0.45); transform-origin: top left; animation: menu-in 140ms var(--ease); }
 .menu.start { left: 0; }
-.menu.end { right: 0; transform-origin: top right; }
+.menu.end { right: 0; top: auto; bottom: calc(100% + 6px); transform-origin: bottom right; }
 .menu button { background: none; box-shadow: none; text-align: left; padding: 7px 10px; font-weight: 400; display: flex; flex-direction: column; gap: 2px; }
 .menu button:hover { background: rgba(255, 255, 255, 0.06); }
 .menu button .faint { font-size: 12px; }
 .menu button[aria-checked='true'] { color: var(--text); font-weight: 500; }
 .menu .check { position: absolute; right: 12px; top: 50%; translate: 0 -50%; color: var(--text-2); }
 .menu button[role='menuitemradio'] { position: relative; padding-right: 30px; }
+.menu-title { margin: 6px 10px 2px; font-weight: 600; }
+.menu-foot { margin: 6px 10px 4px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: 12px; max-width: 290px; line-height: 1.4; }
 .menu-cols { display: grid; grid-template-columns: minmax(150px, auto) 130px; gap: 4px; }
 .menu-cols > div { display: flex; flex-direction: column; }
 .menu-cols > div + div { box-shadow: inset 1px 0 0 var(--rule); padding-left: 4px; }

@@ -6,7 +6,7 @@ import { Working } from './Working';
 export type AgentChoices = Partial<Record<Owner, AgentSettings>>;
 
 type Option = { value: string; label: string };
-const DEFAULT: Option = { value: '', label: 'Default' };
+const DEFAULT: Option = { value: '', label: 'Your default' };
 
 /** The agents Cadre can start, with the models and effort levels each CLI accepts. agy's models come from `agy models`. */
 const AGENTS: {
@@ -144,8 +144,6 @@ export function Home({ repo, repoError, goal, setGoal, planning, canPlan, onPlan
                 ...choices,
                 [a.id]: { ...pick, [k]: v || undefined },
               });
-            const modelLabel = models.find((m) => m.value === (pick.model ?? ''))?.label ?? pick.model;
-            const effortLabel = a.efforts.find((e) => e.value === (pick.effort ?? ''))?.label;
             return (
               <Popover
                 key={a.id}
@@ -155,33 +153,38 @@ export function Home({ repo, repoError, goal, setGoal, planning, canPlan, onPlan
                 disabled={planning}
                 label={
                   <>
-                    <i className={`dot ${a.id}`} aria-hidden /> {pick.model ? modelLabel : a.name}
-                    {pick.effort && <span className="faint">{effortLabel}</span>}
+                    <i className={`dot ${a.id}`} aria-hidden /> {a.name}
                   </>
                 }
               >
                 {() => (
-                  <div className="menu-cols">
-                    <div role="group" aria-label="Model">
-                      <p className="menu-head">Model</p>
-                      {models.map((m) => (
-                        <button key={m.value} role="menuitemradio" aria-checked={(pick.model ?? '') === m.value} onClick={() => set('model', m.value)}>
-                          {m.label}
-                          {(pick.model ?? '') === m.value && <Tick />}
-                        </button>
-                      ))}
-                      {a.id === 'agy' && !agyModels && <p className="menu-note faint">Loading models…</p>}
+                  <>
+                    <p className="menu-title">{a.name}</p>
+                    <div className="menu-cols">
+                      <div role="group" aria-label="Model">
+                        <p className="menu-head">Model</p>
+                        {models.map((m) => (
+                          <button key={m.value} role="menuitemradio" aria-checked={(pick.model ?? '') === m.value} onClick={() => set('model', m.value)}>
+                            {m.label}
+                            {(pick.model ?? '') === m.value && <Tick />}
+                          </button>
+                        ))}
+                        {a.id === 'agy' && !agyModels && <p className="menu-note faint">Loading models…</p>}
+                      </div>
+                      <div role="group" aria-label="Effort">
+                        <p className="menu-head">Effort</p>
+                        {a.efforts.map((e) => (
+                          <button key={e.value} role="menuitemradio" aria-checked={(pick.effort ?? '') === e.value} onClick={() => set('effort', e.value)}>
+                            {e.label}
+                            {(pick.effort ?? '') === e.value && <Tick />}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <div role="group" aria-label="Effort">
-                      <p className="menu-head">Effort</p>
-                      {a.efforts.map((e) => (
-                        <button key={e.value} role="menuitemradio" aria-checked={(pick.effort ?? '') === e.value} onClick={() => set('effort', e.value)}>
-                          {e.label}
-                          {(pick.effort ?? '') === e.value && <Tick />}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                    <p className="menu-foot faint">
+                      Your default is what <code>{a.id}</code> uses when you run it in Terminal.
+                    </p>
+                  </>
                 )}
               </Popover>
             );

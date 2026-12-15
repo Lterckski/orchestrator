@@ -20,7 +20,7 @@ test('the chosen model and effort reach claude and agy, and are remembered', asy
   await page.getByRole('menuitemradio', { name: 'Sonnet' }).click();
   await page.getByRole('menuitemradio', { name: 'High', exact: true }).click();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Claude model and effort' })).toHaveText(/Sonnet\s*High/);
+  await expect(page.getByRole('button', { name: 'Claude model and effort' })).toHaveText('Claude');
 
   await page.getByRole('button', { name: 'Antigravity model and effort' }).click();
   await page.getByRole('menuitemradio', { name: 'gemini-3.5-flash' }).click();
@@ -45,6 +45,8 @@ test('the chosen model and effort reach claude and agy, and are remembered', asy
   // Picks are remembered for next time.
   const again = await electron.launch({ args: ['.', '--no-sandbox'], env });
   const page2 = await again.firstWindow();
-  await expect(page2.getByRole('button', { name: 'Claude model and effort' })).toHaveText(/Sonnet\s*High/);
+  await page2.getByRole('button', { name: 'Claude model and effort' }).click();
+  await expect(page2.getByRole('menuitemradio', { name: 'Sonnet' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page2.getByRole('menuitemradio', { name: 'High', exact: true })).toHaveAttribute('aria-checked', 'true');
   await again.close();
 });
