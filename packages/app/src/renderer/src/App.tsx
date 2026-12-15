@@ -125,7 +125,7 @@ export function App() {
           <i className="dot claude" />
           <i className="dot agy" />
         </span>
-        <span className="name">Orchestrator</span>
+        <span className="name">Cadre</span>
         {repo && (
           <button className="repo" onClick={choose} title="Choose another project" disabled={stage === 'running' || stage === 'planning'}>
             {repo.repo.split('/').pop()} <span className="faint">· {repo.base}</span>
