@@ -15,7 +15,8 @@ test('sidebar lists the project and its goals, reopens a goal, pins and searches
   const side = page.getByRole('navigation', { name: 'Projects and past goals' });
   await expect(side).toContainText('Projects you open show up here.');
 
-  await page.getByRole('button', { name: 'Choose project folder' }).click();
+  await page.getByRole('button', { name: 'Project or folder' }).click();
+  await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
   await expect(side.getByRole('button', { name, exact: true })).toBeVisible();
 
   await page.getByLabel('What should get done?').fill('add two files');
@@ -25,7 +26,7 @@ test('sidebar lists the project and its goals, reopens a goal, pins and searches
 
   // New goes back to the start; a past goal reopens its project with the goal filled in.
   await side.getByRole('button', { name: 'New' }).click();
-  await expect(page.getByRole('button', { name: 'Choose project folder' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Project or folder', exact: true })).toBeVisible();
   await side.getByRole('button', { name: 'add two files' }).click();
   await expect(page.getByTestId('repo-status')).toContainText(name);
   await expect(page.getByLabel('What should get done?')).toHaveValue('add two files');
@@ -49,7 +50,8 @@ test('tasks show under Tasks, not Projects', async () => {
   });
   const page = await app.firstWindow();
   const side = page.getByRole('navigation', { name: 'Projects and past goals' });
-  await page.getByRole('button', { name: 'Just a task' }).click();
+  await page.getByRole('button', { name: 'Project or folder' }).click();
+  await page.getByRole('menuitem', { name: /Just a task/ }).click();
   await page.getByLabel('What should get done?').fill('Rename photos by date');
   await page.getByRole('button', { name: 'Make a plan' }).click();
   await expect(side.getByRole('heading', { name: 'Tasks' })).toBeVisible();

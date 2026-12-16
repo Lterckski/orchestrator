@@ -24,16 +24,17 @@ async function launch(testRepo: string) {
 
 test('opens the window and checks a clean repo through the engine', async () => {
   const { app, page } = await launch(repo());
-  await expect(page).toHaveTitle('Orchestrator');
-  await page.getByRole('button', { name: 'Choose project folder' }).click();
-  await expect(page.getByTestId('repo-status')).toContainText('Ready:');
+  await expect(page).toHaveTitle('Cadre');
+  await page.getByRole('button', { name: 'Project or folder' }).click();
+  await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
   await expect(page.getByTestId('repo-status')).toContainText('main');
   await app.close();
 });
 
 test('explains a repo with uncommitted changes', async () => {
   const { app, page } = await launch(repo(true));
-  await page.getByRole('button', { name: 'Choose project folder' }).click();
+  await page.getByRole('button', { name: 'Project or folder' }).click();
+  await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
   await expect(page.getByTestId('repo-status')).toContainText('uncommitted changes');
   await app.close();
 });

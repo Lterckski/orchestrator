@@ -1,7 +1,7 @@
 import { ipcMain, shell, type WebContents } from 'electron';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { makePlan, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent } from '@orchestrator/engine';
+import { makePlan, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, agyModels, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type Owner } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -11,6 +11,21 @@ const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
     return { ok: false, error: (e as Error).message };
   }
 };
+
+/** Keep only a model and effort string for each known agent. The engine checks the values again before they become flags. */
+function agentsFrom(v: unknown): Partial<Record<Owner, AgentSettings>> {
+  const out: Partial<Record<Owner, AgentSettings>> = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const id of ['claude', 'agy'] as const) {
+    const a = (v as Record<string, unknown>)[id] as Record<string, unknown> | undefined;
+    if (!a || typeof a !== 'object') continue;
+    out[id] = {
+      model: typeof a.model === 'string' ? a.model : undefined,
+      effort: typeof a.effort === 'string' ? a.effort : undefined,
+    };
+  }
+  return out;
+}
 
 /** Engine calls the renderer may make. Plan approval and merge approval both come from the user's clicks. */
 export function registerEngine(): void {
@@ -51,21 +66,22 @@ export function registerEngine(): void {
     tasks: listTasks(taskRoot()).slice(0, 30),
   }));
   ipcMain.handle('project:pin', (_e, path: string, pinned: boolean) => pinProject(path, pinned));
-  ipcMain.handle('plan:make', (_e, dir: string, goal: string) =>
+  ipcMain.handle('plan:make', (_e, dir: string, goal: string, agents: unknown) =>
     wrap(async () => {
-      const plan = await makePlan(dir, goal);
+      const plan = await makePlan(dir, goal, { agents: agentsFrom(agents) });
       plans.set(key(dir), plan);
       return plan;
     }),
   );
 
   // Start the approved plan, or rerun the jobs a usage limit put on hold.
-  const runWith = (go: typeof runAll) => (e: Electron.IpcMainInvokeEvent, dir: string) => {
+  const runWith = (go: typeof runAll) => (e: Electron.IpcMainInvokeEvent, dir: string, agents: unknown) => {
     const ui: WebContents = e.sender;
     const send = (ev: EngineEvent) => !ui.isDestroyed() && ui.send('engine:event', ev);
     return wrap(() => {
       const plan = planFor(dir);
       return go(dir, plan, {
+        agents: agentsFrom(agents),
         onEvent: (ev) => {
           send(ev);
           if (ev.type === 'status' && !ui.isDestroyed()) ui.send('plan:update', plan);
@@ -116,6 +132,8 @@ export function registerEngine(): void {
 
   // Setup check: are claude and agy installed and signed in? Uses no usage, reads only exit codes.
   ipcMain.handle('agents:check', () => checkAgents());
+  // Only when the user opens the Antigravity picker.
+  ipcMain.handle('agents:agy-models', () => agyModels());
 
   ipcMain.handle('ledger:read', (_e, repo: string) => readLedger(stateDirOf(repo)));
 }

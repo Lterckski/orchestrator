@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage, AgentCheck } from '@orchestrator/engine';
+import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage, AgentCheck, AgentSettings, Owner } from '@orchestrator/engine';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export type Usage = { agy: QuotaBucket[]; claude: ClaudeUsage | null; claudeQuota: QuotaBucket[] };
@@ -8,6 +8,7 @@ export type SidebarData = {
   projects: { path: string; pinned: boolean; lastUsed: number; goals: GoalNote[] }[];
   tasks: { path: string; goals: GoalNote[] }[];
 };
+export type Agents = Partial<Record<Owner, AgentSettings>>;
 export type RepoInfo = { repo: string; base: string; baseSha: string };
 
 function on<T>(channel: string, cb: (v: T) => void): () => void {
@@ -23,9 +24,10 @@ const api = {
   checkRepo: (dir: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('repo:check', dir),
   newTask: (goal: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('task:new', goal),
   showFolder: (dir: string): Promise<void> => ipcRenderer.invoke('folder:show', dir),
-  makePlan: (dir: string, goal: string): Promise<Result<Plan>> => ipcRenderer.invoke('plan:make', dir, goal),
-  startRun: (dir: string): Promise<Result<Plan>> => ipcRenderer.invoke('run:start', dir),
-  resumeRun: (dir: string): Promise<Result<Plan>> => ipcRenderer.invoke('run:resume', dir),
+  makePlan: (dir: string, goal: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('plan:make', dir, goal, agents),
+  startRun: (dir: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:start', dir, agents),
+  resumeRun: (dir: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:resume', dir, agents),
+  agyModels: (): Promise<string[]> => ipcRenderer.invoke('agents:agy-models'),
   answerGate: (id: number, yes: boolean): Promise<void> => ipcRenderer.invoke('gate:answer', id, yes),
   merge: (dir: string, ids: string[]): Promise<Result<Plan>> => ipcRenderer.invoke('merge', dir, ids),
   readReview: (repo: string, id: string): Promise<string> => ipcRenderer.invoke('review:read', repo, id),

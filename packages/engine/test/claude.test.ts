@@ -27,6 +27,13 @@ describe('runClaude', () => {
     expect(a[a.indexOf('--disallowedTools') + 1]).toBe('Bash(git *),Bash(rm *),Bash(sudo *),Bash(curl *),Bash(wget *)');
   });
 
+  it('passes the chosen model and effort', async () => {
+    const { dir, bin, state, args } = setup(ok);
+    await runClaude({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin, settings: { model: 'sonnet', effort: 'low' } });
+    expect(args()[args().indexOf('--model') + 1]).toBe('sonnet');
+    expect(args()[args().indexOf('--effort') + 1]).toBe('low');
+  });
+
   it('allows each program of a piped done-check', async () => {
     const { dir, bin, state, args } = setup(ok);
     await runClaude({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin, allowCommand: 'python3 hello.py | grep -qi hello' });

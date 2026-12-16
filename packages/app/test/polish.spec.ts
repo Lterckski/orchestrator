@@ -11,7 +11,8 @@ test('while planning, a live indicator counts seconds; the plan keeps details fo
     env: { ...process.env, ORCH_TEST_REPO: s.repo, CLAUDE_BIN: s.opts.claudeBin, AGY_BIN: s.opts.agyBin },
   });
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Choose project folder' }).click();
+  await page.getByRole('button', { name: 'Project or folder' }).click();
+  await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
   await page.getByLabel('What should get done?').fill('add two files');
   await page.getByRole('button', { name: 'Make a plan' }).click();
 

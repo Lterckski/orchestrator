@@ -13,9 +13,7 @@ test('just a task: no folder picked, runs in a new task folder, merge approval s
     env: { ...process.env, ORCH_TASKS_ROOT: root, CLAUDE_BIN: s.opts.claudeBin, AGY_BIN: s.opts.agyBin },
   });
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Just a task' }).click();
   await page.getByLabel('What should get done?').fill('Rename photos by date');
-  await expect(page.getByText('~/Orchestrator/tasks')).toBeVisible();
   expect(readdirSync(root)).toHaveLength(0); // nothing made until you ask for a plan
 
   await page.getByRole('button', { name: 'Make a plan' }).click();
@@ -29,11 +27,17 @@ test('just a task: no folder picked, runs in a new task folder, merge approval s
   await app.close();
 });
 
-test('back from a task returns to the start', async () => {
-  const app = await electron.launch({ args: ['.', '--no-sandbox'], env: { ...process.env, ORCH_TASKS_ROOT: tempDir('tasks-') } });
+test('Just a task clears a chosen folder', async () => {
+  const s = setup(two);
+  const app = await electron.launch({ args: ['.', '--no-sandbox'], env: { ...process.env, ORCH_TEST_REPO: s.repo, ORCH_TASKS_ROOT: tempDir('tasks-') } });
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Just a task' }).click();
-  await page.getByRole('button', { name: '← Back' }).click();
-  await expect(page.getByRole('button', { name: 'Choose project folder' })).toBeVisible();
+  await page.getByRole('button', { name: 'Project or folder' }).click();
+  await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
+  await expect(page.getByTestId('repo-status')).toBeVisible();
+  await page.getByRole('button', { name: 'Project or folder' }).click();
+  await expect(page.getByText('New folder in ~/Orchestrator/tasks')).toBeVisible();
+  await page.getByRole('menuitem', { name: /Just a task/ }).click();
+  await expect(page.getByTestId('repo-status')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Project or folder', exact: true })).toBeVisible();
   await app.close();
 });

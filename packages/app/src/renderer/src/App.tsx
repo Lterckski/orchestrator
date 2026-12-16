@@ -8,6 +8,7 @@ import { Office } from './Office';
 import { Setup } from './Setup';
 import { Working } from './Working';
 import { Sidebar } from './Sidebar';
+import { Home, loadChoices, type AgentChoices } from './Home';
 import { deskReducer, emptyDesks } from './desks';
 
 type Stage = 'start' | 'planning' | 'plan' | 'running' | 'merge' | 'done';
@@ -34,6 +35,8 @@ export function App() {
   const [listed, relist] = useReducer((n: number) => n + 1, 0);
   const [desks, deskEvent] = useReducer(deskReducer, undefined, emptyDesks);
   const [view, setView] = useState<'board' | 'office'>(() => (localStorage.getItem('view') === 'office' ? 'office' : 'board'));
+  const [agents, setAgents] = useState<AgentChoices>(loadChoices);
+  const pickAgents = (a: AgentChoices) => (setAgents(a), localStorage.setItem('agents', JSON.stringify(a)));
   const pickView = (v: 'board' | 'office') => (setView(v), localStorage.setItem('view', v));
 
   useEffect(() => {
@@ -67,11 +70,13 @@ export function App() {
   }
 
   async function makePlan() {
-    if ((!repo && !taskMode) || !goal.trim() || !agentsReady) return;
+    if (!goal.trim() || !agentsReady) return;
     setStage('planning');
     setError('');
     let dir = repo?.repo;
     if (!dir) {
+      // No folder picked: the goal runs as a task in a new folder.
+      setTaskMode(true);
       const t = await api.newTask(goal.trim());
       if (!t.ok) {
         setError(t.error);
@@ -81,7 +86,7 @@ export function App() {
       setRepo(t.value);
       dir = t.value.repo;
     }
-    const r = await api.makePlan(dir, goal.trim());
+    const r = await api.makePlan(dir, goal.trim(), agents);
     relist();
     if (r.ok) {
       setPlan(r.value);
@@ -97,7 +102,7 @@ export function App() {
     setStage('running');
     deskEvent('reset');
     if (resume) setNotices([]);
-    const r = await (resume ? api.resumeRun : api.startRun)(repo.repo);
+    const r = await (resume ? api.resumeRun : api.startRun)(repo.repo, agents);
     if (r.ok) setPlan(r.value);
     else setError(r.error);
     setStage('merge');
@@ -170,7 +175,7 @@ export function App() {
             <i className="dot claude" />
             <i className="dot agy" />
           </span>
-          <span className="name">Orchestrator</span>
+          <span className="name">Cadre</span>
           {repo && (
             <button className="repo" onClick={choose} title="Choose another project" disabled={stage === 'running' || stage === 'planning'}>
               {repo.repo.split('/').pop()} <span className="faint">· {repo.base}</span>
@@ -196,62 +201,21 @@ export function App() {
 
         {(stage === 'start' || stage === 'planning') && (
           <main className="goal">
-            {checks && stage === 'start' && <Setup checks={checks} onRecheck={recheck} />}
-            {!repo && !taskMode ? (
-              <section className="intro">
-                <h1>Two agents, one goal.</h1>
-                <p>
-                  Claude Code and Antigravity work side by side in separate copies of your project, then review each other. Nothing runs until you approve the
-                  plan, and nothing merges until you say so.
-                </p>
-                <div className="choices">
-                  <button className="primary" onClick={choose}>
-                    Choose project folder
-                  </button>
-                  <button onClick={() => (setTaskMode(true), setRepoError(''))}>Just a task</button>
-                </div>
-                {repoError && (
-                  <p className="alert inline" data-testid="repo-status">
-                    {repoError}
-                  </p>
-                )}
-              </section>
-            ) : (
-              <section className="compose">
-                {repo ? (
-                  <p className="ready" data-testid="repo-status" title={repo.repo}>
-                    <span className="ok-dot" aria-hidden /> Ready: <b>{repo.repo.split('/').pop()}</b> on <code>{repo.base}</code>
-                  </p>
-                ) : (
-                  <p className="task-note">
-                    <button className="link" onClick={() => setTaskMode(false)} disabled={stage === 'planning'}>
-                      ← Back
-                    </button>{' '}
-                    No project needed: this runs in a new folder in <code>~/Orchestrator/tasks</code>.
-                  </p>
-                )}
-                <label htmlFor="goal">What should get done?</label>
-                <textarea
-                  id="goal"
-                  rows={4}
-                  value={goal}
-                  placeholder={
-                    taskMode
-                      ? 'Write a script that renames my photos by the date they were taken'
-                      : 'Add a settings page with a dark mode toggle, and tests for it'
-                  }
-                  onChange={(e) => setGoal(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && makePlan()}
-                  disabled={stage === 'planning'}
-                />
-                <div className="row">
-                  {stage === 'planning' ? <Working kind="planning" /> : <span className="faint">Claude plans it first, without changing anything. ⌘↵</span>}
-                  <button className="primary" onClick={makePlan} disabled={!goal.trim() || !agentsReady || stage === 'planning'} hidden={stage === 'planning'}>
-                    Make a plan
-                  </button>
-                </div>
-              </section>
-            )}
+            <Home
+              repo={repo}
+              repoError={repoError}
+              goal={goal}
+              setGoal={setGoal}
+              planning={stage === 'planning'}
+              canPlan={agentsReady}
+              onPlan={makePlan}
+              onChooseFolder={choose}
+              onNoFolder={() => (setRepo(null), setTaskMode(true), setRepoError(''))}
+              choices={agents}
+              setChoices={pickAgents}
+            >
+              {checks && stage === 'start' && <Setup checks={checks} onRecheck={recheck} />}
+            </Home>
           </main>
         )}
 

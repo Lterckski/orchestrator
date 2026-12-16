@@ -38,7 +38,8 @@ test('meters show agy quota left and claude usage, and update after a run', asyn
   await expect(page.getByRole('meter', { name: 'agy weekly quota left' })).toHaveAttribute('aria-valuenow', '86');
   await expect(page.getByTestId('claude-usage')).toContainText('Fills in after a Claude job');
 
-  await page.getByRole('button', { name: 'Choose project folder' }).click();
+  await page.getByRole('button', { name: 'Project or folder' }).click();
+  await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
   await page.getByLabel('What should get done?').fill('add two files');
   await page.getByRole('button', { name: 'Make a plan' }).click();
   await page.getByRole('button', { name: 'Approve and start' }).click();

@@ -6,7 +6,7 @@ import { runShell } from './proc.js';
 import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf } from './git.js';
 import { nextWave, renderPlanMd, validatePlan, type Owner, type Plan, type Subtask } from './plan.js';
 import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief } from './prompts.js';
-import type { AgentResult } from './types.js';
+import type { AgentResult, AgentSettings } from './types.js';
 import { noteGoal } from './projects.js';
 
 export type EngineEvent =
@@ -19,6 +19,8 @@ export type EngineEvent =
 export interface EngineOptions {
   claudeBin?: string;
   agyBin?: string;
+  /** Model and effort per agent, as the user picked them. */
+  agents?: Partial<Record<Owner, AgentSettings>>;
   onEvent?: (e: EngineEvent) => void;
   /** Asked before merging finished subtasks that a later wave needs. Return false to stop there. */
   approveMergeBetweenWaves?: (ids: string[]) => Promise<boolean>;
@@ -44,7 +46,7 @@ export function loadPlan(repo: string): Plan {
 export async function makePlan(dir: string, goal: string, opts: EngineOptions = {}): Promise<Plan> {
   const { repo, base, baseSha } = await preflight(dir);
   const state = stateFiles(repo);
-  const r = await runClaude({ id: 'plan', worktree: repo, prompt: planPrompt(goal), stateDir: state, kind: 'plan', bin: opts.claudeBin });
+  const r = await runClaude({ id: 'plan', worktree: repo, prompt: planPrompt(goal), stateDir: state, kind: 'plan', bin: opts.claudeBin, settings: opts.agents?.claude });
   if (r.outcome !== 'done') throw new Error(r.outcome === 'cap' ? 'Claude has hit its usage limit, so it cannot plan right now.' : `Planning failed: ${r.response || r.rawErr.trim() || 'no answer'}`);
   const { plan, errors } = validatePlan(extractJson(r.response), { base, baseSha });
   if (!plan) throw new Error(`The plan has problems:\n- ${errors.join('\n- ')}`);
@@ -71,8 +73,8 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
   const run = async (agent: Owner, id: string, worktree: string, prompt: string, kind: 'task' | 'review', allowCommand?: string) => {
     const r =
       agent === 'agy'
-        ? await runAgy({ id, worktree, prompt, stateDir: state, kind, allowCommand, bin: opts.agyBin })
-        : await runClaude({ id, worktree, prompt, stateDir: state, kind, allowCommand, bin: opts.claudeBin });
+        ? await runAgy({ id, worktree, prompt, stateDir: state, kind, allowCommand, bin: opts.agyBin, settings: opts.agents?.agy })
+        : await runClaude({ id, worktree, prompt, stateDir: state, kind, allowCommand, bin: opts.claudeBin, settings: opts.agents?.claude });
     if (r.outcome === 'cap' && !capped[agent]) {
       capped[agent] = true;
       emit({ type: 'held', agent, reason: `${agent} hit its usage limit. Its jobs that haven't started are on hold; the other side keeps going.` });
