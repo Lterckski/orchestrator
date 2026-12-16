@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runClaude, checkClaudeLimits } from '../src/claude.js';
 import { readLedger } from '../src/ledger.js';
@@ -93,8 +93,26 @@ describe('runClaude', () => {
       // The saved run file is the result itself, so usage totals keep working.
       expect(JSON.parse(readFileSync(join(state, 'runs', 't1.task.claude.json'), 'utf8')).total_cost_usd).toBe(0.01);
       const limits = JSON.parse(readFileSync(join(home, 'claude-limits.json'), 'utf8'));
-      expect(limits.windows.five_hour).toEqual({ utilization: 0.44, resetsAt: 1797185400 });
+      expect(limits.windows.five_hour).toMatchObject({ utilization: 0.44, resetsAt: 1797185400 });
       expect(limits.windows.seven_day.utilization).toBe(0.51);
+    } finally {
+      delete process.env.ORCH_HOME;
+    }
+  });
+
+  it('keeps a window the newest report leaves out, and updates the ones it has', async () => {
+    const soon = Math.floor(Date.now() / 1000) + 7200;
+    const { dir, bin, state } = setup(`echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"seven_day","utilization":0.09,"resetsAt":${soon + 86400}}}'; ${ok}`);
+    const home = join(dir, 'home');
+    mkdirSync(home);
+    writeFileSync(join(home, 'claude-limits.json'), JSON.stringify({ at: 'a', windows: { five_hour: { utilization: 0.17, resetsAt: soon }, seven_day: { utilization: 0.01, resetsAt: soon } } }));
+    process.env.ORCH_HOME = home;
+    try {
+      await runClaude({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
+      const { windows } = JSON.parse(readFileSync(join(home, 'claude-limits.json'), 'utf8'));
+      expect(windows.five_hour.utilization).toBe(0.17);
+      expect(windows.seven_day.utilization).toBe(0.09);
+      expect(typeof windows.seven_day.at).toBe('string');
     } finally {
       delete process.env.ORCH_HOME;
     }

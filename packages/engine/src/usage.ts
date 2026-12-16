@@ -11,6 +11,8 @@ export interface QuotaBucket {
   left: number;
   /** ISO time it refills, or null if it hasn't been used yet. */
   resetsAt: string | null;
+  /** ISO time this reading was taken, when it comes from a saved report (Claude). */
+  asOf?: string;
 }
 
 const LABELS: Record<string, string> = { '5h': '5-hour', weekly: 'Weekly' };
@@ -84,11 +86,11 @@ export function claudeQuota(home = orchHome()): QuotaBucket[] {
   const f = join(home, 'claude-limits.json');
   if (!existsSync(f)) return [];
   try {
-    const { windows } = JSON.parse(readFileSync(f, 'utf8')) as { windows: Record<string, { utilization: number; resetsAt: number }> };
+    const { at, windows } = JSON.parse(readFileSync(f, 'utf8')) as { at: string; windows: Record<string, { utilization: number; resetsAt: number; at?: string }> };
     const now = Date.now() / 1000;
     return Object.entries(CLAUDE_WINDOWS)
       .filter(([k]) => windows[k] && windows[k].resetsAt > now)
-      .map(([k, w]) => ({ ...w, left: Math.round((1 - windows[k].utilization) * 1e4) / 1e4, resetsAt: new Date(windows[k].resetsAt * 1000).toISOString() }));
+      .map(([k, w]) => ({ ...w, left: Math.round((1 - windows[k].utilization) * 1e4) / 1e4, resetsAt: new Date(windows[k].resetsAt * 1000).toISOString(), asOf: windows[k].at ?? at }));
   } catch {
     return [];
   }
