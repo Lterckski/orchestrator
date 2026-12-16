@@ -9,6 +9,8 @@ export type SidebarData = {
   tasks: { path: string; goals: GoalNote[] }[];
 };
 export type Agents = Partial<Record<Owner, AgentSettings>>;
+/** One model and, when its name carries the effort (gemini-4-neon-high), the efforts it comes in. */
+export type ModelGroup = { model: string; efforts: string[] };
 export type RepoInfo = { repo: string; base: string; baseSha: string };
 
 function on<T>(channel: string, cb: (v: T) => void): () => void {
@@ -27,7 +29,8 @@ const api = {
   makePlan: (dir: string, goal: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('plan:make', dir, goal, agents),
   startRun: (dir: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:start', dir, agents),
   resumeRun: (dir: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:resume', dir, agents),
-  agyModels: (): Promise<string[]> => ipcRenderer.invoke('agents:agy-models'),
+  dictate: (): Promise<boolean> => ipcRenderer.invoke('dictate'),
+  agyModels: (): Promise<ModelGroup[]> => ipcRenderer.invoke('agents:agy-models'),
   answerGate: (id: number, yes: boolean): Promise<void> => ipcRenderer.invoke('gate:answer', id, yes),
   merge: (dir: string, ids: string[]): Promise<Result<Plan>> => ipcRenderer.invoke('merge', dir, ids),
   readReview: (repo: string, id: string): Promise<string> => ipcRenderer.invoke('review:read', repo, id),

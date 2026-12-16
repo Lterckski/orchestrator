@@ -1,46 +1,37 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentSettings, Owner } from '@orchestrator/engine';
-import type { RepoInfo } from '../../preload/index';
+import type { ModelGroup, RepoInfo } from '../../preload/index';
 import { Working } from './Working';
 
 export type AgentChoices = Partial<Record<Owner, AgentSettings>>;
 
 type Option = { value: string; label: string };
 const DEFAULT: Option = { value: '', label: 'Your default' };
+const EFFORT_LABEL: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
+const effortOptions = (efforts: string[]): Option[] => efforts.map((e) => ({ value: e, label: EFFORT_LABEL[e] ?? e }));
+/** gemini-4-neon → Gemini 4 Neon, opus → Opus */
+const pretty = (m: string) => m.replace(/(^|-)(\w)/g, (_, dash, c) => (dash ? ' ' : '') + c.toUpperCase());
 
 /** The agents Cadre can start, with the models and effort levels each CLI accepts. agy's models come from `agy models`. */
-const AGENTS: {
-  id: Owner;
-  name: string;
-  models: Option[];
-  efforts: Option[];
-}[] = [
+const AGENTS: { id: Owner; name: string; models: ModelGroup[]; efforts: string[] }[] = [
   {
     id: 'claude',
     name: 'Claude',
-    models: [
-      DEFAULT,
-      ...['opus', 'sonnet', 'haiku', 'fable'].map((m) => ({
-        value: m,
-        label: m[0].toUpperCase() + m.slice(1),
-      })),
-    ],
-    efforts: [
-      DEFAULT,
-      { value: 'low', label: 'Low' },
-      { value: 'medium', label: 'Medium' },
-      { value: 'high', label: 'High' },
-      { value: 'xhigh', label: 'Extra high' },
-      { value: 'max', label: 'Max' },
-    ],
+    models: ['opus', 'sonnet', 'haiku', 'fable'].map((model) => ({ model, efforts: [] })),
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   },
-  {
-    id: 'agy',
-    name: 'Antigravity',
-    models: [DEFAULT],
-    efforts: [DEFAULT, { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }],
-  },
+  { id: 'agy', name: 'Antigravity', models: [], efforts: ['low', 'medium', 'high'] },
 ];
+
+/** Which model group a saved pick belongs to, and the effort baked into its name, if any. */
+function selected(models: ModelGroup[], pick: AgentSettings): { group?: ModelGroup; baked?: string } {
+  for (const g of models) {
+    if (pick.model === g.model) return { group: g };
+    const e = g.efforts.find((e) => pick.model === `${g.model}-${e}`);
+    if (e) return { group: g, baked: e };
+  }
+  return {};
+}
 
 export function loadChoices(): AgentChoices {
   try {
@@ -73,9 +64,16 @@ type Props = {
 /** Start screen: a greeting, one goal box, and below it the folder and each agent's model and effort. */
 export function Home({ repo, repoError, goal, setGoal, planning, canPlan, onPlan, onChooseFolder, onNoFolder, choices, setChoices, children }: Props) {
   const api = window.orchestrator;
-  const [agyModels, setAgyModels] = useState<Option[] | null>(null);
+  const [agyModels, setAgyModels] = useState<ModelGroup[] | null>(null);
   // Only ask agy for its models when the user opens its picker.
-  const loadAgyModels = () => agyModels ?? api.agyModels().then((ms) => setAgyModels(ms.map((m) => ({ value: m, label: m }))));
+  const loadAgyModels = () => agyModels ?? api.agyModels().then(setAgyModels);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [micNote, setMicNote] = useState('');
+  // macOS types what you say straight into the focused box. If Dictation is off, macOS offers to turn it on.
+  const dictate = async () => {
+    box.current?.focus();
+    setMicNote((await api.dictate()) ? '' : 'Voice typing needs macOS Dictation.');
+  };
   const ready = canPlan && !!goal.trim() && !planning;
 
   return (
@@ -90,6 +88,7 @@ export function Home({ repo, repoError, goal, setGoal, planning, canPlan, onPlan
       </h1>
       <div className="box">
         <textarea
+          ref={box}
           id="goal"
           aria-label="What should get done?"
           rows={3}
@@ -101,7 +100,20 @@ export function Home({ repo, repoError, goal, setGoal, planning, canPlan, onPlan
           autoFocus
         />
         <div className="box-foot">
-          {planning ? <Working kind="planning" /> : <span />}
+          {planning ? <Working kind="planning" /> : <span className="faint">{micNote}</span>}
+          <button
+            className="mic quiet"
+            aria-label="Voice typing"
+            title="Voice typing (macOS Dictation)"
+            onClick={dictate}
+            disabled={planning}
+            hidden={planning}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+              <rect x="5.5" y="1.75" width="5" height="8" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+              <path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+          </button>
           <button className="send primary" aria-label="Make a plan" title="Make a plan (⌘↵)" onClick={onPlan} disabled={!ready} hidden={planning}>
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
               <path d="M7 12V2M2.5 6.5 7 2l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -137,13 +149,25 @@ export function Home({ repo, repoError, goal, setGoal, planning, canPlan, onPlan
         </Popover>
         <div className="agents">
           {AGENTS.map((a) => {
-            const models = a.id === 'agy' ? [DEFAULT, ...(agyModels ?? [])] : a.models;
+            const models = a.id === 'agy' ? (agyModels ?? []) : a.models;
             const pick = choices[a.id] ?? {};
-            const set = (k: keyof AgentSettings, v: string) =>
-              setChoices({
-                ...choices,
-                [a.id]: { ...pick, [k]: v || undefined },
-              });
+            const save = (next: AgentSettings) => setChoices({ ...choices, [a.id]: next });
+            const { group, baked } = selected(models, pick);
+            // A model whose names carry the effort (gemini-4-neon-high) takes its effort from the name, so no separate --effort.
+            const efforts = group?.efforts.length ? effortOptions(group.efforts) : [DEFAULT, ...effortOptions(a.efforts)];
+            const effortNow = group?.efforts.length ? baked : (pick.effort ?? '');
+            const pickModel = (g?: ModelGroup) => {
+              if (!g) return save({ effort: pick.effort });
+              if (!g.efforts.length) return save({ model: g.model, effort: group?.efforts.length ? undefined : pick.effort });
+              const keep = baked ?? pick.effort;
+              const e = keep && g.efforts.includes(keep) ? keep : g.efforts.includes('medium') ? 'medium' : g.efforts[0];
+              save({ model: `${g.model}-${e}` });
+            };
+            const pickEffort = (e: string) => (group?.efforts.length ? save({ model: `${group.model}-${e}` }) : save({ ...pick, effort: e || undefined }));
+            const modelOptions: { key: string; label: string; on: boolean; g?: ModelGroup }[] = [
+              { key: '', label: DEFAULT.label, on: !pick.model },
+              ...models.map((g) => ({ key: g.model, label: pretty(g.model), on: group === g, g })),
+            ];
             return (
               <Popover
                 key={a.id}
@@ -163,20 +187,20 @@ export function Home({ repo, repoError, goal, setGoal, planning, canPlan, onPlan
                     <div className="menu-cols">
                       <div role="group" aria-label="Model">
                         <p className="menu-head">Model</p>
-                        {models.map((m) => (
-                          <button key={m.value} role="menuitemradio" aria-checked={(pick.model ?? '') === m.value} onClick={() => set('model', m.value)}>
+                        {modelOptions.map((m) => (
+                          <button key={m.key} role="menuitemradio" aria-checked={m.on} onClick={() => pickModel(m.g)}>
                             {m.label}
-                            {(pick.model ?? '') === m.value && <Tick />}
+                            {m.on && <Tick />}
                           </button>
                         ))}
                         {a.id === 'agy' && !agyModels && <p className="menu-note faint">Loading models…</p>}
                       </div>
                       <div role="group" aria-label="Effort">
                         <p className="menu-head">Effort</p>
-                        {a.efforts.map((e) => (
-                          <button key={e.value} role="menuitemradio" aria-checked={(pick.effort ?? '') === e.value} onClick={() => set('effort', e.value)}>
+                        {efforts.map((e) => (
+                          <button key={e.value} role="menuitemradio" aria-checked={effortNow === e.value} onClick={() => pickEffort(e.value)}>
                             {e.label}
-                            {(pick.effort ?? '') === e.value && <Tick />}
+                            {effortNow === e.value && <Tick />}
                           </button>
                         ))}
                       </div>
