@@ -11,7 +11,7 @@ function createWindow(): void {
     height: 720,
     minWidth: 760,
     minHeight: 520,
-    title: 'Orchestrator',
+    title: 'Cadre',
     backgroundColor: '#0f1115',
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true },
   });
