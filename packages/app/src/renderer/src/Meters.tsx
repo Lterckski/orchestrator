@@ -49,23 +49,26 @@ export function Meters({ repo }: { repo: string | null }) {
       <div className="gauge-group" data-testid="claude-usage">
         <i className="dot claude" aria-hidden />
         <span className="who">Claude</span>
-        {usage && usage.claudeQuota.length > 0 ? (
-          <Buckets who="claude" buckets={usage.claudeQuota} />
+        {checking === 'busy' ? (
+          <span className="faint">Checking…</span>
         ) : (
           <>
-            <span className="faint">
-              {checking === 'busy' ? 'Checking…' : checking === 'none' ? 'Claude sent no limits' : 'Fills in after a Claude job'}
-            </span>
-            {checking !== 'busy' && (
-              <button
-                type="button"
-                className="link"
-                onClick={check}
-                title="Sends Claude one tiny message to read your plan's 5-hour and weekly limits. It uses a sliver of your allowance."
-              >
-                Check now
-              </button>
+            {usage && usage.claudeQuota.length > 0 ? (
+              <>
+                <Buckets who="claude" buckets={usage.claudeQuota} />
+                <ReadAge iso={oldest(usage.claudeQuota)} />
+              </>
+            ) : (
+              <span className="faint">{checking === 'none' ? 'Claude sent no limits' : 'No recent reading'}</span>
             )}
+            <button
+              type="button"
+              className="link"
+              onClick={check}
+              title="Sends Claude one tiny message to read your plan's 5-hour and weekly limits. It uses a sliver of your allowance."
+            >
+              {usage && usage.claudeQuota.length > 0 ? 'Refresh' : 'Check now'}
+            </button>
           </>
         )}
         {repo && claude && claude.runs > 0 && (
@@ -78,6 +81,24 @@ export function Meters({ repo }: { repo: string | null }) {
         )}
       </div>
     </footer>
+  );
+}
+
+const STALE_MS = 15 * 60_000;
+const oldest = (b: QuotaBucket[]) => b.map((x) => x.asOf).filter(Boolean).sort()[0];
+
+/** Claude's numbers come from its last report, so say how old they are once that matters. */
+function ReadAge({ iso }: { iso?: string }) {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t)) return null;
+  const ms = Date.now() - t;
+  if (ms < STALE_MS) return null;
+  const h = Math.floor(ms / 3600_000);
+  const ago = h >= 24 ? `${Math.floor(h / 24)}d` : h >= 1 ? `${h}h` : `${Math.floor(ms / 60_000)}m`;
+  return (
+    <span className="faint" data-testid="claude-age" title={`Read ${new Date(t).toLocaleString()}. Usage since then, in Claude or anywhere else, is not counted.`}>
+      · as of {ago} ago
+    </span>
   );
 }
 
