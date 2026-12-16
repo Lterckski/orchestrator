@@ -36,7 +36,7 @@ test('meters show agy quota left and claude usage, and update after a run', asyn
   await expect(fiveHour).toHaveAttribute('aria-valuenow', '15');
   await expect(fiveHour).toHaveClass(/low/);
   await expect(page.getByRole('meter', { name: 'agy weekly quota left' })).toHaveAttribute('aria-valuenow', '86');
-  await expect(page.getByTestId('claude-usage')).toContainText('Fills in after a Claude job');
+  await expect(page.getByTestId('claude-usage')).toContainText('No recent reading');
 
   await page.getByRole('button', { name: 'Project or folder' }).click();
   await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
@@ -88,5 +88,27 @@ test('Check now reads Claude limits before any project is picked', async () => {
   const page = await app.firstWindow();
   await page.getByRole('button', { name: 'Check now' }).click();
   await expect(page.getByRole('meter', { name: 'claude 5-hour quota left' })).toHaveAttribute('aria-valuenow', '70');
+  await app.close();
+});
+
+test('an old Claude reading says how old it is and can be refreshed', async () => {
+  const s = setup(two);
+  const home = tempDir('home-');
+  const soon = Math.floor(Date.now() / 1000) + 7 * 86400;
+  const old = new Date(Date.now() - 18 * 3600_000).toISOString();
+  writeFileSync(join(home, 'claude-limits.json'), JSON.stringify({ at: old, windows: { seven_day: { utilization: 0.01, resetsAt: soon, at: old } } }));
+  const line = JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows: { seven_day: { utilization: 0.09, resetsAt: soon } } } });
+  const claude = fakeBin(tempDir('bins-'), 'claude', `echo '${line}'; echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'`);
+  const app = await electron.launch({
+    args: ['.', '--no-sandbox'],
+    env: { ...process.env, ORCH_HOME: home, CLAUDE_BIN: claude, AGY_BIN: s.opts.agyBin },
+  });
+  const page = await app.firstWindow();
+  const weekly = page.getByRole('meter', { name: 'claude weekly quota left' });
+  await expect(weekly).toHaveAttribute('aria-valuenow', '99');
+  await expect(page.getByTestId('claude-age')).toHaveText('· as of 18h ago');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(weekly).toHaveAttribute('aria-valuenow', '91');
+  await expect(page.getByTestId('claude-age')).toHaveCount(0);
   await app.close();
 });
