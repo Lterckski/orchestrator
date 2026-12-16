@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { runAgy, agyModels } from '../src/agy.js';
+import { runAgy, agyModels, groupModels } from '../src/agy.js';
 import { readLedger } from '../src/ledger.js';
 import { fakeBin, tempDir } from './fakes.js';
 
@@ -102,5 +102,17 @@ describe('agyModels', () => {
   it('gives an empty list when agy fails', async () => {
     const dir = tempDir();
     expect(await agyModels(fakeBin(dir, 'agy', 'echo nope; exit 1'))).toEqual([]);
+  });
+});
+
+describe('groupModels', () => {
+  it('folds model names that end in an effort level into one model with those efforts', () => {
+    expect(
+      groupModels(['gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low', 'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'claude-opus']),
+    ).toEqual([
+      { model: 'gemini-4-neon', efforts: ['low', 'medium', 'high', 'xhigh'] },
+      { model: 'gemini-4-carbon', efforts: ['medium', 'high'] },
+      { model: 'claude-opus', efforts: [] },
+    ]);
   });
 });
