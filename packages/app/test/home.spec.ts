@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setup, two } from '../../engine/test/agents';
 import { tempDir } from '../../engine/test/fakes';
@@ -35,7 +35,10 @@ test('the chosen model and effort reach claude and agy, and are remembered', asy
   await page.getByLabel('What should get done?').fill('add two files');
   await page.getByRole('button', { name: 'Make a plan' }).click();
   // Every claude and agy job, review and plan got the picked model and effort.
-  const runs = (n: string) => readFileSync(join(s.bins, `${n}.history`), 'utf8');
+  const runs = (n: string) =>
+    readdirSync(join(s.bins, `${n}.calls`))
+      .map((f) => readFileSync(join(s.bins, `${n}.calls`, f), 'utf8'))
+      .join('\n');
   await page.getByRole('button', { name: 'Approve and start' }).click();
   await expect(page.getByRole('heading', { name: 'Review and merge' })).toBeVisible({ timeout: 20_000 });
   const count = (text: string, part: string) => text.split(part).length - 1;

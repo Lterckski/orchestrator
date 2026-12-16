@@ -26,7 +26,7 @@ test('a plan sent from the renderer is ignored: main runs the plan it made', asy
     // @ts-expect-error extra argument on purpose
     return window.orchestrator.startRun(repo, evil);
   }, s.repo);
-  expect(r.ok).toBe(true);
+  expect(r).toMatchObject({ ok: true });
   expect(existsSync(join(s.repo, 'orchestrator', 'worktrees', 't1', 'PWNED'))).toBe(false);
   await app.close();
 });
