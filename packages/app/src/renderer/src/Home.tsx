@@ -56,13 +56,28 @@ type Props = {
   onPlan: () => void;
   onChooseFolder: () => void;
   onNoFolder: () => void;
+  onOpenFolder: (path: string) => void;
   choices: AgentChoices;
   setChoices: (c: AgentChoices) => void;
   children?: ReactNode;
 };
 
 /** Start screen: a greeting, one goal box, and below it the folder and each agent's model and effort. */
-export function Home({ repo, repoError, goal, setGoal, planning, canPlan, onPlan, onChooseFolder, onNoFolder, choices, setChoices, children }: Props) {
+export function Home({
+  repo,
+  repoError,
+  goal,
+  setGoal,
+  planning,
+  canPlan,
+  onPlan,
+  onChooseFolder,
+  onNoFolder,
+  onOpenFolder,
+  choices,
+  setChoices,
+  children,
+}: Props) {
   const api = window.orchestrator;
   const [agyModels, setAgyModels] = useState<ModelGroup[] | null>(null);
   // Only ask agy for its models when the user opens its picker.
@@ -74,6 +89,9 @@ export function Home({ repo, repoError, goal, setGoal, planning, canPlan, onPlan
     box.current?.focus();
     setMicNote((await api.dictate()) ? '' : 'Voice typing needs macOS Dictation.');
   };
+  type Imports = Awaited<ReturnType<typeof api.importable>>;
+  const [imports, setImports] = useState<Imports | null>(null);
+  const loadImports = () => api.importable().then(setImports);
   const ready = canPlan && !!goal.trim() && !planning;
 
   return (
@@ -135,6 +153,7 @@ export function Home({ repo, repoError, goal, setGoal, planning, canPlan, onPlan
           }
           ariaLabel={repo ? `Project or folder: ${repo.repo.split('/').pop()} on ${repo.base}` : undefined}
           disabled={planning}
+          onOpen={loadImports}
         >
           {(close) => (
             <>
@@ -144,6 +163,28 @@ export function Home({ repo, repoError, goal, setGoal, planning, canPlan, onPlan
               <button role="menuitem" onClick={() => (close(), onNoFolder())}>
                 Just a task <span className="faint">New folder in ~/Orchestrator/tasks</span>
               </button>
+              {(
+                [
+                  ['claude', 'From Claude Code'],
+                  ['agy', 'From Antigravity'],
+                ] as const
+              ).map(([from, title]) => {
+                const list = (imports?.[from] ?? []).filter((p) => p.path !== repo?.repo);
+                return (
+                  list.length > 0 && (
+                    <div key={from} role="group" aria-label={title} className="menu-section">
+                      <p className="menu-head">
+                        <i className={`dot ${from}`} aria-hidden /> {title}
+                      </p>
+                      {list.map((p) => (
+                        <button key={p.path} role="menuitem" title={p.path} onClick={() => (close(), onOpenFolder(p.path))}>
+                          {p.name}
+                        </button>
+                      ))}
+                    </div>
+                  )
+                );
+              })}
             </>
           )}
         </Popover>

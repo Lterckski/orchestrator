@@ -210,6 +210,7 @@ export function App() {
               canPlan={agentsReady}
               onPlan={makePlan}
               onChooseFolder={choose}
+              onOpenFolder={(path) => open(path, false, goal)}
               onNoFolder={() => (setRepo(null), setTaskMode(true), setRepoError(''))}
               choices={agents}
               setChoices={pickAgents}
