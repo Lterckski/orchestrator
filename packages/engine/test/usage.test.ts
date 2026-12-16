@@ -79,7 +79,14 @@ describe('claude quota', () => {
     const home = tempDir();
     const future = Math.floor(Date.now() / 1000) + 3600;
     writeFileSync(join(home, 'claude-limits.json'), JSON.stringify({ at: 'x', windows: { five_hour: { utilization: 0.44, resetsAt: future }, seven_day: { utilization: 0.51, resetsAt: 1000 } } }));
-    expect(claudeQuota(home)).toEqual([{ window: '5h', label: '5-hour', left: 0.56, resetsAt: new Date(future * 1000).toISOString() }]);
+    expect(claudeQuota(home)).toEqual([{ window: '5h', label: '5-hour', left: 0.56, resetsAt: new Date(future * 1000).toISOString(), asOf: 'x' }]);
+  });
+
+  it('says when each window was read', () => {
+    const home = tempDir();
+    const future = Math.floor(Date.now() / 1000) + 3600;
+    writeFileSync(join(home, 'claude-limits.json'), JSON.stringify({ at: 'old', windows: { seven_day: { utilization: 0.01, resetsAt: future, at: '2026-12-15T08:00:00Z' } } }));
+    expect(claudeQuota(home)[0].asOf).toBe('2026-12-15T08:00:00Z');
   });
 
   it('is empty when no claude run has reported limits yet', () => {

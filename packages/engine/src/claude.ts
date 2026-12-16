@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { runProcess } from './proc.js';
@@ -118,13 +118,25 @@ export const orchHome = () => process.env.ORCH_HOME || join(homedir(), '.orchest
 
 /** Keep only the usage numbers from the report, never anything about the account. */
 function saveLimits(info: LimitInfo): void {
-  const windows: Record<string, { utilization: number; resetsAt: number }> = {};
+  const file = join(orchHome(), 'claude-limits.json');
+  const at = new Date().toISOString();
+  // A report may carry only one window, so keep the others from earlier reports.
+  let windows: Record<string, { utilization: number; resetsAt: number; at?: string }> = {};
+  try {
+    windows = JSON.parse(readFileSync(file, 'utf8')).windows ?? {};
+  } catch {
+    /* no earlier reading */
+  }
+  let changed = false;
   const add = (name: string | undefined, w: { utilization?: number; resetsAt?: number } | undefined) => {
-    if (name && w && typeof w.utilization === 'number' && typeof w.resetsAt === 'number') windows[name] = { utilization: w.utilization, resetsAt: w.resetsAt };
+    if (name && w && typeof w.utilization === 'number' && typeof w.resetsAt === 'number') {
+      windows[name] = { utilization: w.utilization, resetsAt: w.resetsAt, at };
+      changed = true;
+    }
   };
   add(info.rateLimitType, info);
   for (const [name, w] of Object.entries(info.unifiedWindows ?? {})) add(name, w);
-  if (!Object.keys(windows).length) return;
+  if (!changed) return;
   mkdirSync(orchHome(), { recursive: true });
-  writeFileSync(join(orchHome(), 'claude-limits.json'), JSON.stringify({ at: new Date().toISOString(), windows }));
+  writeFileSync(file, JSON.stringify({ at, windows }));
 }
