@@ -14,7 +14,7 @@ export function fakeBin(dir: string, name: string, body: string): string {
   const path = join(dir, name);
   writeFileSync(
     path,
-    `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done > "${dir}/${name}.args"\ncat "${dir}/${name}.args" >> "${dir}/${name}.history"\npwd > "${dir}/${name}.cwd"\n${body}\n`,
+    `#!/bin/sh\nargs=$(for a in "$@"; do printf '%s\\n' "$a"; done)\nprintf '%s\\n' "$args" > "${dir}/${name}.args"\n# One append per call, so calls running at once (a job and \`agy usage\`) can't mix their lines.\nprintf '%s\\n' "$args" >> "${dir}/${name}.history"\npwd > "${dir}/${name}.cwd"\n${body}\n`,
   );
   chmodSync(path, 0o755);
   return path;
