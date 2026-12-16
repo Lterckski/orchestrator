@@ -93,3 +93,21 @@ export async function agyModels(bin = agyBin()): Promise<string[]> {
   }
   return names;
 }
+
+const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/**
+ * agy lists one name per model and effort (gemini-4-neon-low, gemini-4-neon-high, ...).
+ * Fold those into one model with the efforts it offers, in low-to-max order. Names without an effort suffix keep efforts [].
+ */
+export function groupModels(names: string[]): { model: string; efforts: string[] }[] {
+  const groups = new Map<string, Set<string>>();
+  for (const name of names) {
+    const i = name.lastIndexOf('-');
+    const suffix = name.slice(i + 1);
+    const model = i > 0 && EFFORT_ORDER.includes(suffix) ? name.slice(0, i) : name;
+    if (!groups.has(model)) groups.set(model, new Set());
+    if (model !== name) groups.get(model)!.add(suffix);
+  }
+  return [...groups].map(([model, efforts]) => ({ model, efforts: EFFORT_ORDER.filter((e) => efforts.has(e)) }));
+}

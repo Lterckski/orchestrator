@@ -1,7 +1,7 @@
-import { ipcMain, shell, type WebContents } from 'electron';
+import { ipcMain, Menu, shell, type WebContents } from 'electron';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { makePlan, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, agyModels, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type Owner } from '@orchestrator/engine';
+import { makePlan, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type Owner } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -64,6 +64,12 @@ export function registerEngine(): void {
       .filter((p) => existsSync(p.path))
       .map((p) => ({ ...p, goals: readGoals(p.path).slice(0, 20) })),
     tasks: listTasks(taskRoot()).slice(0, 30),
+  }));
+  // Folders Claude Code and Antigravity already know about, to open with one click. Only folder names and
+  // Antigravity's project files are read, never conversations or sign-ins.
+  ipcMain.handle('projects:imports', () => ({
+    claude: claudeProjects(process.env.ORCH_CLAUDE_PROJECTS || undefined).slice(0, 6),
+    agy: agyProjects(process.env.ORCH_AGY_PROJECTS || undefined).slice(0, 6),
   }));
   ipcMain.handle('project:pin', (_e, path: string, pinned: boolean) => pinProject(path, pinned));
   ipcMain.handle('plan:make', (_e, dir: string, goal: string, agents: unknown) =>
@@ -133,7 +139,13 @@ export function registerEngine(): void {
   // Setup check: are claude and agy installed and signed in? Uses no usage, reads only exit codes.
   ipcMain.handle('agents:check', () => checkAgents());
   // Only when the user opens the Antigravity picker.
-  ipcMain.handle('agents:agy-models', () => agyModels());
+  // Voice typing: start macOS's own Dictation in the focused text box (Edit > Start Dictation). Nothing else on other systems.
+  ipcMain.handle('dictate', () => {
+    if (process.platform !== 'darwin') return false;
+    Menu.sendActionToFirstResponder('startDictation:');
+    return true;
+  });
+  ipcMain.handle('agents:agy-models', async () => groupModels(await agyModels()));
 
   ipcMain.handle('ledger:read', (_e, repo: string) => readLedger(stateDirOf(repo)));
 }
