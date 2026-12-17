@@ -94,8 +94,13 @@ export function Home({
     setMicNote(ok ? '' : 'Voice typing needs macOS Dictation.');
     setListening(ok && !listening);
   };
+  // Esc or sending also stops Dictation.
+  const stopListening = () => {
+    setListening(false);
+    api.dictate();
+  };
   useEffect(() => {
-    if (planning) setListening(false);
+    if (planning && listening) stopListening();
   }, [planning]);
   type Imports = Awaited<ReturnType<typeof api.importable>>;
   const [imports, setImports] = useState<Imports | null>(null);
@@ -120,9 +125,12 @@ export function Home({
           aria-label="What should get done?"
           rows={3}
           value={goal}
-          placeholder="What should get done?"
+          placeholder={listening ? 'Listening…' : 'What should get done?'}
           onChange={(e) => setGoal(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ready && onPlan()}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && listening) stopListening();
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ready) onPlan();
+          }}
           disabled={planning}
           autoFocus
         />

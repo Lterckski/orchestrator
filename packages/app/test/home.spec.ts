@@ -93,5 +93,11 @@ test('while listening: the mic lights up, the goal text turns italic and a live 
   await expect(mic).toHaveAttribute('aria-pressed', 'false');
   await expect(wave).toHaveCount(0);
   await expect(goal).toHaveCSS('font-style', 'normal');
+
+  // Esc stops it too.
+  await mic.click();
+  await expect(goal).toHaveAttribute('placeholder', 'Listening…');
+  await goal.press('Escape');
+  await expect(mic).toHaveAttribute('aria-pressed', 'false');
   await app.close();
 });
