@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentSettings, Owner } from '@orchestrator/engine';
 import type { ModelGroup, RepoInfo } from '../../preload/index';
 import { Working } from './Working';
+import { Waveform } from './Voice';
 
 export type AgentChoices = Partial<Record<Owner, AgentSettings>>;
 
@@ -84,11 +85,18 @@ export function Home({
   const loadAgyModels = () => agyModels ?? api.agyModels().then(setAgyModels);
   const box = useRef<HTMLTextAreaElement>(null);
   const [micNote, setMicNote] = useState('');
+  const [listening, setListening] = useState(false);
   // macOS types what you say straight into the focused box. If Dictation is off, macOS offers to turn it on.
+  // The same action stops it again, so the button toggles.
   const dictate = async () => {
     box.current?.focus();
-    setMicNote((await api.dictate()) ? '' : 'Voice typing needs macOS Dictation.');
+    const ok = await api.dictate();
+    setMicNote(ok ? '' : 'Voice typing needs macOS Dictation.');
+    setListening(ok && !listening);
   };
+  useEffect(() => {
+    if (planning) setListening(false);
+  }, [planning]);
   type Imports = Awaited<ReturnType<typeof api.importable>>;
   const [imports, setImports] = useState<Imports | null>(null);
   const loadImports = () => api.importable().then(setImports);
@@ -108,6 +116,7 @@ export function Home({
         <textarea
           ref={box}
           id="goal"
+          className={listening ? 'dictating' : undefined}
           aria-label="What should get done?"
           rows={3}
           value={goal}
@@ -118,20 +127,32 @@ export function Home({
           autoFocus
         />
         <div className="box-foot">
-          {planning ? <Working kind="planning" /> : <span className="faint">{micNote}</span>}
-          <button
-            className="mic quiet"
-            aria-label="Voice typing"
-            title="Voice typing (macOS Dictation)"
-            onClick={dictate}
-            disabled={planning}
-            hidden={planning}
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
-              <rect x="5.5" y="1.75" width="5" height="8" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
-              <path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-            </svg>
-          </button>
+          {planning ? <Working kind="planning" /> : listening ? <Waveform /> : <span className="faint">{micNote}</span>}
+          <div className="mic-group" hidden={planning}>
+            <button
+              className={`mic quiet${listening ? ' on' : ''}`}
+              aria-label="Voice typing"
+              aria-pressed={listening}
+              title={listening ? 'Stop voice typing' : 'Voice typing (macOS Dictation)'}
+              onClick={dictate}
+              disabled={planning}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+                <rect x="5.5" y="1.75" width="5" height="8" rx="2.5" fill={listening ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.4" />
+                <path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+            </button>
+            <Popover label={null} ariaLabel="Voice typing options" align="end" disabled={planning} className="mic-more">
+              {(close) => (
+                <>
+                  <button role="menuitem" onClick={() => (close(), api.dictationSettings())}>
+                    Dictation settings… <span className="faint">Microphone, language and shortcut</span>
+                  </button>
+                  <p className="menu-note faint">What you say is turned into text by macOS. Cadre only sees how loud it is.</p>
+                </>
+              )}
+            </Popover>
+          </div>
           <button className="send primary" aria-label="Make a plan" title="Make a plan (⌘↵)" onClick={onPlan} disabled={!ready} hidden={planning}>
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
               <path d="M7 12V2M2.5 6.5 7 2l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -272,8 +293,10 @@ function Popover({
   align = 'start',
   disabled,
   onOpen,
+  className,
   children,
 }: {
+  className?: string;
   label: ReactNode;
   ariaLabel?: string;
   align?: 'start' | 'end';
@@ -292,7 +315,7 @@ function Popover({
     return () => (document.removeEventListener('mousedown', away), document.removeEventListener('keydown', esc));
   }, [open]);
   return (
-    <div className="popover" ref={ref}>
+    <div className={`popover${className ? ' ' + className : ''}`} ref={ref}>
       <button
         className="quiet"
         aria-haspopup="menu"

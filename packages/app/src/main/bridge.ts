@@ -139,12 +139,16 @@ export function registerEngine(): void {
   // Setup check: are claude and agy installed and signed in? Uses no usage, reads only exit codes.
   ipcMain.handle('agents:check', () => checkAgents());
   // Only when the user opens the Antigravity picker.
-  // Voice typing: start macOS's own Dictation in the focused text box (Edit > Start Dictation). Nothing else on other systems.
+  // Voice typing: macOS's own Dictation types into the focused text box (the same as Edit > Start Dictation,
+  // which also stops it). Cadre never gets the audio. Nothing to start on other systems.
   ipcMain.handle('dictate', () => {
+    if (process.env.ORCH_TEST_DICTATION) return true;
     if (process.platform !== 'darwin') return false;
     Menu.sendActionToFirstResponder('startDictation:');
     return true;
   });
+  // Where the user picks the Dictation microphone, language and shortcut.
+  ipcMain.handle('dictation:settings', () => process.platform === 'darwin' && shell.openExternal('x-apple.systempreferences:com.apple.Keyboard-Settings.extension'));
   ipcMain.handle('agents:agy-models', async () => groupModels(await agyModels()));
 
   ipcMain.handle('ledger:read', (_e, repo: string) => readLedger(stateDirOf(repo)));

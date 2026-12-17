@@ -61,9 +61,37 @@ test('the chosen model and effort reach claude and agy, and are remembered', asy
 test('the mic starts voice typing in the goal box', async () => {
   const app = await electron.launch({ args: ['.', '--no-sandbox'], env: { ...process.env, ORCH_HOME: tempDir('home-') } });
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'Voice typing' }).click();
+  await page.getByRole('button', { name: 'Voice typing', exact: true }).click();
   await expect(page.getByLabel('What should get done?')).toBeFocused();
   // These tests run on Linux, where there is no macOS Dictation to start.
   if (process.platform !== 'darwin') await expect(page.getByText('Voice typing needs macOS Dictation.')).toBeVisible();
+  await app.close();
+});
+
+test('while listening: the mic lights up, the goal text turns italic and a live waveform runs', async () => {
+  const app = await electron.launch({
+    // A fake microphone, so the waveform has sound to show.
+    args: ['.', '--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    env: { ...process.env, ORCH_HOME: tempDir('home-'), ORCH_TEST_DICTATION: '1' },
+  });
+  const page = await app.firstWindow();
+  const mic = page.getByRole('button', { name: 'Voice typing', exact: true });
+  const goal = page.getByLabel('What should get done?');
+  await mic.click();
+  await expect(mic).toHaveAttribute('aria-pressed', 'true');
+  await expect(goal).toHaveCSS('font-style', 'italic');
+  const wave = page.getByTestId('waveform');
+  await expect(wave).toBeVisible();
+  // The bars move with the sound: some bar grows taller than the resting dots.
+  await expect.poll(() => wave.evaluate((w) => Math.max(...[...w.children].map((c) => c.getBoundingClientRect().height))), { timeout: 5000 }).toBeGreaterThan(4);
+
+  await page.getByRole('button', { name: 'Voice typing options' }).click();
+  await expect(page.getByRole('menuitem', { name: /Dictation settings/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await mic.click();
+  await expect(mic).toHaveAttribute('aria-pressed', 'false');
+  await expect(wave).toHaveCount(0);
+  await expect(goal).toHaveCSS('font-style', 'normal');
   await app.close();
 });
