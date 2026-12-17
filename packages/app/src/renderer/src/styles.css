@@ -81,7 +81,16 @@ button.primary:hover:not(:disabled) { background: #fff; }
 .box textarea { width: 100%; background: none; box-shadow: none; resize: none; padding: 12px 14px 6px; min-height: 76px; }
 .box textarea:focus, .box textarea:focus-visible { outline: none; box-shadow: none; }
 .box-foot { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 0 14px; min-height: 32px; font-size: 12px; }
-.box-foot .mic { margin-left: auto; margin-right: 4px; width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 10px; }
+.mic-group { margin-left: auto; margin-right: 6px; display: flex; align-items: center; }
+.mic-group[hidden] { display: none; }
+.box-foot .mic { width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 10px; transition: background-color 160ms var(--ease); }
+.box-foot .mic.on { background: var(--agy-wash); }
+.box-foot .mic.on svg, .box-foot .mic.on:hover svg { color: var(--agy); }
+.mic-more > button.quiet { padding: 6px 4px; }
+.mic-more .menu { top: auto; bottom: calc(100% + 6px); min-width: 250px; }
+.box textarea.dictating { font-style: italic; color: var(--text-2); }
+.wave { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; height: 32px; margin-right: 12px; overflow: hidden; }
+.wave i { flex: none; width: 2px; height: 2px; border-radius: 1px; background: var(--text-3); transform-origin: center; transition: transform 90ms linear; }
 .box-foot .mic svg { color: var(--text-3); }
 .box-foot .mic:hover:not(:disabled) svg { color: var(--text); }
 .send { width: 32px; height: 32px; padding: 0; border-radius: 10px; display: grid; place-items: center; }

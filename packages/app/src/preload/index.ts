@@ -31,6 +31,7 @@ const api = {
   startRun: (dir: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:start', dir, agents),
   resumeRun: (dir: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:resume', dir, agents),
   dictate: (): Promise<boolean> => ipcRenderer.invoke('dictate'),
+  dictationSettings: (): Promise<void> => ipcRenderer.invoke('dictation:settings'),
   agyModels: (): Promise<ModelGroup[]> => ipcRenderer.invoke('agents:agy-models'),
   answerGate: (id: number, yes: boolean): Promise<void> => ipcRenderer.invoke('gate:answer', id, yes),
   merge: (dir: string, ids: string[]): Promise<Result<Plan>> => ipcRenderer.invoke('merge', dir, ids),

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session, systemPreferences } from 'electron';
 import { join } from 'node:path';
 import { registerEngine } from './bridge';
 import { fixPath } from './path';
@@ -33,6 +33,15 @@ ipcMain.handle('repo:choose', async () => {
 registerEngine();
 
 app.whenReady().then(() => {
+  // The only permission the window gets is the microphone, for the voice-typing waveform.
+  const micOnly = (permission: string, details?: { mediaTypes?: string[] }) =>
+    permission === 'media' && (details?.mediaTypes ?? ['audio']).every((t) => t === 'audio');
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, done, details) => {
+    const ok = micOnly(permission, details as { mediaTypes?: string[] });
+    if (ok && process.platform === 'darwin') systemPreferences.askForMediaAccess('microphone').then(done);
+    else done(ok);
+  });
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media');
   createWindow();
   app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow());
 });
