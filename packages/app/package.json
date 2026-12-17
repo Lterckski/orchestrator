@@ -51,6 +51,9 @@
         }
       ],
       "category": "public.app-category.developer-tools",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Cadre shows how loud you are while macOS Dictation types your goal. The audio stays on your Mac."
+      },
       "identity": "-",
       "hardenedRuntime": false
     },
