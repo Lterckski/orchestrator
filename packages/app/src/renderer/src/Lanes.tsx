@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Plan, Owner, Subtask } from '@orchestrator/engine';
 
 const LANES: { owner: Owner; label: string }[] = [
@@ -14,15 +15,43 @@ const STATUS: Record<Subtask['status'], string> = {
   merged: 'Merged',
 };
 
-/** The two lanes side by side. A review is shown in the other side's colour: work crosses over. */
-export function Lanes({ plan, activity, live = true }: { plan: Plan; activity: Record<string, string>; live?: boolean }) {
+/**
+ * The two lanes side by side. A review is shown in the other side's colour: work crosses over.
+ * With onMove (the Plan screen), a job card can be dragged to the other lane, or moved with its button.
+ */
+export function Lanes({
+  plan,
+  activity,
+  live = true,
+  onMove,
+}: {
+  plan: Plan;
+  activity: Record<string, string>;
+  live?: boolean;
+  onMove?: (id: string, owner: Owner) => void;
+}) {
   const titleOf = (id: string) => plan.subtasks.find((s) => s.id === id)?.title ?? id;
+  const [over, setOver] = useState<Owner | null>(null);
+  const drop = (owner: Owner) => (e: React.DragEvent) => {
+    e.preventDefault();
+    setOver(null);
+    const id = e.dataTransfer.getData('text/x-job');
+    if (id && plan.subtasks.find((s) => s.id === id)?.owner !== owner) onMove?.(id, owner);
+  };
   return (
     <div className="lanes">
       {LANES.map(({ owner, label }) => {
         const jobs = plan.subtasks.filter((s) => s.owner === owner);
         return (
-          <section key={owner} className={`lane ${owner}`} aria-label={label} data-testid={`lane-${owner}`}>
+          <section
+            key={owner}
+            className={`lane ${owner}${over === owner ? ' drop' : ''}`}
+            aria-label={label}
+            data-testid={`lane-${owner}`}
+            onDragOver={onMove ? (e) => (e.preventDefault(), setOver(owner)) : undefined}
+            onDragLeave={onMove ? (e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(null) : undefined}
+            onDrop={onMove ? drop(owner) : undefined}
+          >
             <h3>
               <i className={`dot ${owner}`} /> {label} <span className="count">{jobs.length}</span>
             </h3>
@@ -30,7 +59,15 @@ export function Lanes({ plan, activity, live = true }: { plan: Plan; activity: R
             {jobs.map((s, i) => {
               const reviewer = s.note?.match(/^(claude|agy) review: (PASS|CHANGES)/);
               return (
-                <article key={s.id} className={`job ${s.status}`} data-testid={`job-${s.id}`} style={{ '--i': i } as React.CSSProperties}>
+                <article
+                  key={s.id}
+                  className={`job ${s.status}${onMove ? ' movable' : ''}`}
+                  data-testid={`job-${s.id}`}
+                  style={{ '--i': i } as React.CSSProperties}
+                  draggable={!!onMove}
+                  onDragStart={onMove ? (e) => (e.dataTransfer.setData('text/x-job', s.id), (e.dataTransfer.effectAllowed = 'move')) : undefined}
+                  onDragEnd={() => setOver(null)}
+                >
                   <div className="job-top">
                     <p className="title">{s.title}</p>
                     {live && s.status !== 'planned' && <span className={`status ${s.status}`}>{STATUS[s.status]}</span>}
@@ -49,6 +86,11 @@ export function Lanes({ plan, activity, live = true }: { plan: Plan; activity: R
                       Files: <code>{s.files.join(', ')}</code>
                     </p>
                     <p className="meta">Done when: {s.doneCheck ? <code>{s.doneCheck}</code> : 'the other side approves it'}</p>
+                    {onMove && (
+                      <button className="link move" onClick={() => onMove(s.id, owner === 'claude' ? 'agy' : 'claude')}>
+                        Give to {owner === 'claude' ? 'Antigravity' : 'Claude Code'}
+                      </button>
+                    )}
                   </details>
                 </article>
               );

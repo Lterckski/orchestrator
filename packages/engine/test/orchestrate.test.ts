@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readGoals } from '../src/projects.js';
-import { makePlan, runAll, resumeHeld, mergeApproved, loadPlan, type EngineEvent } from '../src/orchestrate.js';
+import { makePlan, planOrReply, moveJob, runAll, resumeHeld, mergeApproved, loadPlan, type EngineEvent } from '../src/orchestrate.js';
 import { readLedger } from '../src/ledger.js';
 import { setup, two } from './agents.js';
 
@@ -15,6 +15,34 @@ describe('orchestrate', () => {
     expect(readFileSync(join(repo, 'orchestrator/plan.md'), 'utf8')).toContain('| t1 | one | claude |');
     expect(existsSync(join(bins, 'claude.done'))).toBe(false);
     expect(readGoals(repo).map((g) => g.goal)).toEqual(['my goal']);
+  });
+
+  it('answers a message that is not a coding goal instead of planning', async () => {
+    const { repo, bins, opts } = setup(two);
+    writeFileSync(join(bins, 'plan.response'), JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: '```json\n{"reply":"Hi! What should we build?"}\n```' }));
+    const r = await planOrReply(repo, 'hey', opts);
+    expect(r).toEqual({ reply: 'Hi! What should we build?', by: 'claude' });
+    expect(existsSync(join(repo, 'orchestrator/plan.json'))).toBe(false);
+    await expect(makePlan(repo, 'hey', opts)).rejects.toThrow(/Hi! What should we build\?/);
+  });
+
+  it('lets agy write the plan, read-only', async () => {
+    const { repo, bins, opts } = setup(two);
+    writeFileSync(join(bins, 'plan.response'), JSON.stringify({ status: 'SUCCESS', response: '```json\n' + JSON.stringify({ goal: 'g', subtasks: two }) + '\n```' }));
+    const r = await planOrReply(repo, 'g', { ...opts, planner: 'agy' });
+    expect('plan' in r && r.plan.subtasks).toHaveLength(2);
+    const a = readFileSync(join(bins, 'agy.args'), 'utf8').split('\n');
+    expect(a[a.indexOf('--mode') + 1]).toBe('plan');
+    expect(existsSync(join(bins, 'claude.args'))).toBe(false);
+  });
+
+  it('moves a planned job to the other agent and saves it', async () => {
+    const { repo, opts } = setup(two);
+    const plan = await makePlan(repo, 'g', opts);
+    moveJob(repo, plan, 't1', 'agy');
+    expect(plan.subtasks[0].owner).toBe('agy');
+    expect(loadPlan(repo).subtasks[0].owner).toBe('agy');
+    expect(() => moveJob(repo, plan, 't9', 'claude')).toThrow(/No job t9/);
   });
 
   it("starts each agent with the model and effort chosen for it, for planning, jobs and reviews", async () => {

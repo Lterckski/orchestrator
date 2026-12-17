@@ -1,7 +1,7 @@
 import { ipcMain, Menu, shell, type WebContents } from 'electron';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { makePlan, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type Owner } from '@orchestrator/engine';
+import { planOrReply, moveJob, type ChatTurn, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type Owner } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -25,6 +25,15 @@ function agentsFrom(v: unknown): Partial<Record<Owner, AgentSettings>> {
     };
   }
   return out;
+}
+
+/** Keep only well-formed chat turns, the last 20, each cut to 4000 characters. */
+function historyFrom(v: unknown): ChatTurn[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((t): t is ChatTurn => !!t && typeof t === 'object' && ['you', 'claude', 'agy'].includes((t as ChatTurn).who) && typeof (t as ChatTurn).text === 'string')
+    .slice(-20)
+    .map((t) => ({ who: t.who, text: t.text.slice(0, 4000) }));
 }
 
 /** Engine calls the renderer may make. Plan approval and merge approval both come from the user's clicks. */
@@ -72,12 +81,23 @@ export function registerEngine(): void {
     agy: agyProjects(process.env.ORCH_AGY_PROJECTS || undefined).slice(0, 6),
   }));
   ipcMain.handle('project:pin', (_e, path: string, pinned: boolean) => pinProject(path, pinned));
-  ipcMain.handle('plan:make', (_e, dir: string, goal: string, agents: unknown) =>
+  // Plan, reply, or change the plan main already holds ("edit"). The renderer never sends a plan itself.
+  ipcMain.handle('plan:ask', (_e, dir: string, message: string, opts: unknown) =>
     wrap(async () => {
-      const plan = await makePlan(dir, goal, { agents: agentsFrom(agents) });
-      plans.set(key(dir), plan);
-      return plan;
+      const o = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
+      const r = await planOrReply(dir, String(message), {
+        agents: agentsFrom(o.agents),
+        planner: o.planner === 'agy' ? 'agy' : 'claude',
+        history: historyFrom(o.history),
+        current: o.edit === true ? planFor(dir) : undefined,
+      });
+      if ('plan' in r) plans.set(key(dir), r.plan);
+      return r;
     }),
+  );
+  // Hand a planned job to the other agent (drag and drop on the Plan screen).
+  ipcMain.handle('plan:move', (_e, dir: string, id: string, owner: string) =>
+    wrap(async () => moveJob(key(dir), planFor(dir), String(id), owner === 'agy' ? 'agy' : 'claude')),
   );
 
   // Start the approved plan, or rerun the jobs a usage limit put on hold.

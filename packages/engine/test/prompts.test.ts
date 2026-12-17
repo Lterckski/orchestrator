@@ -13,6 +13,18 @@ describe('prompts', () => {
     expect(p).toContain('"owner": "claude" | "agy"');
   });
 
+  it('plan prompt lets the planner just reply, and carries the chat and the plan being changed', () => {
+    const p = planPrompt('make t2 smaller', {
+      history: [{ who: 'you', text: 'hey' }, { who: 'claude', text: 'Hi! What should I build?' }],
+      current: { goal: 'g', base: 'main', baseSha: 'x', subtasks: [s] },
+    });
+    expect(p).toContain('"reply"');
+    expect(p).toContain('You: hey');
+    expect(p).toContain('Claude: Hi! What should I build?');
+    expect(p).toContain('"title": "add page"');
+    expect(p).toMatch(/Change the current plan/);
+  });
+
   it('extracts the JSON from a fenced block, or the whole reply', () => {
     expect(extractJson('blah\n```json\n{"a":1}\n```\nmore')).toEqual({ a: 1 });
     expect(extractJson('{"a":2}')).toEqual({ a: 2 });
