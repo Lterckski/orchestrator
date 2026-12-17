@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage, AgentCheck, AgentSettings, Owner, ImportedProject } from '@orchestrator/engine';
+import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage, AgentCheck, AgentSettings, Owner, ImportedProject, ChatTurn, PlanOrReply } from '@orchestrator/engine';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export type Usage = { agy: QuotaBucket[]; claude: ClaudeUsage | null; claudeQuota: QuotaBucket[] };
@@ -9,6 +9,7 @@ export type SidebarData = {
   tasks: { path: string; goals: GoalNote[] }[];
 };
 export type Agents = Partial<Record<Owner, AgentSettings>>;
+export type AskOpts = { agents: Agents; planner: Owner; history: ChatTurn[]; edit?: boolean };
 /** One model and, when its name carries the effort (gemini-4-neon-high), the efforts it comes in. */
 export type ModelGroup = { model: string; efforts: string[] };
 export type RepoInfo = { repo: string; base: string; baseSha: string };
@@ -27,7 +28,8 @@ const api = {
   checkRepo: (dir: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('repo:check', dir),
   newTask: (goal: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('task:new', goal),
   showFolder: (dir: string): Promise<void> => ipcRenderer.invoke('folder:show', dir),
-  makePlan: (dir: string, goal: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('plan:make', dir, goal, agents),
+  askPlanner: (dir: string, message: string, opts: AskOpts): Promise<Result<PlanOrReply>> => ipcRenderer.invoke('plan:ask', dir, message, opts),
+  moveJob: (dir: string, id: string, owner: Owner): Promise<Result<Plan>> => ipcRenderer.invoke('plan:move', dir, id, owner),
   startRun: (dir: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:start', dir, agents),
   resumeRun: (dir: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:resume', dir, agents),
   dictate: (): Promise<boolean> => ipcRenderer.invoke('dictate'),

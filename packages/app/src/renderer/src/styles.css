@@ -364,3 +364,22 @@ textarea:focus-visible { outline: none; }
 .setup .cmd code { flex: 1; padding: 6px 8px; border-radius: var(--r-sm); background: rgba(0, 0, 0, 0.25); user-select: all; overflow-wrap: anywhere; }
 .setup-item .faint { margin: 6px 0 0; }
 .box-foot .working { margin: 0; }
+
+/* Plan screen: drag a job to the other lane */
+.job.movable { cursor: grab; }
+.job.movable:active { cursor: grabbing; }
+.lane.drop { box-shadow: 0 0 0 2px var(--rule-strong); }
+.lane.claude.drop { box-shadow: 0 0 0 2px var(--claude); }
+.lane.agy.drop { box-shadow: 0 0 0 2px var(--agy); }
+.job .move { margin-top: 8px; font-size: 12px; }
+
+/* Chat with the planner */
+.chat { width: 100%; display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; max-height: 46vh; overflow-y: auto; }
+.bubble { max-width: 85%; padding: 10px 14px; border-radius: var(--r-md); line-height: 1.5; white-space: pre-wrap; animation: enter 240ms var(--ease) both; }
+.bubble.you { align-self: flex-end; background: var(--desk-raised); box-shadow: 0 0 0 1px var(--rule); }
+.bubble.claude, .bubble.agy { align-self: flex-start; color: var(--text-2); }
+.bubble .by { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-3); margin-bottom: 4px; }
+.plan-chat { display: flex; flex-direction: column; gap: 8px; }
+.plan-chat .row { display: flex; gap: 8px; align-items: flex-end; }
+.plan-chat textarea { flex: 1; font-size: 14px; padding: 10px 12px; resize: none; }
+.plan-chat .bubble { max-width: 100%; font-size: 13px; }
