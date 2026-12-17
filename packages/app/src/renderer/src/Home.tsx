@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { AgentSettings, Owner } from '@orchestrator/engine';
+import type { AgentSettings, ChatTurn, Owner } from '@orchestrator/engine';
 import type { ModelGroup, RepoInfo } from '../../preload/index';
 import { Working } from './Working';
 import { Waveform } from './Voice';
@@ -60,6 +60,10 @@ type Props = {
   onOpenFolder: (path: string) => void;
   choices: AgentChoices;
   setChoices: (c: AgentChoices) => void;
+  /** Messages so far, when the planner replied instead of planning. */
+  chat: ChatTurn[];
+  planner: Owner;
+  setPlanner: (o: Owner) => void;
   children?: ReactNode;
 };
 
@@ -77,6 +81,9 @@ export function Home({
   onOpenFolder,
   choices,
   setChoices,
+  chat,
+  planner,
+  setPlanner,
   children,
 }: Props) {
   const api = window.orchestrator;
@@ -110,13 +117,17 @@ export function Home({
   return (
     <section className="home">
       {children}
-      <h1 className="greet">
-        <span className="mark big" aria-hidden>
-          <i className="dot claude" />
-          <i className="dot agy" />
-        </span>
-        {greeting()}
-      </h1>
+      {chat.length === 0 ? (
+        <h1 className="greet">
+          <span className="mark big" aria-hidden>
+            <i className="dot claude" />
+            <i className="dot agy" />
+          </span>
+          {greeting()}
+        </h1>
+      ) : (
+        <Chat turns={chat} />
+      )}
       <div className="box">
         <textarea
           ref={box}
@@ -218,6 +229,34 @@ export function Home({
           )}
         </Popover>
         <div className="agents">
+          <Popover
+            align="end"
+            ariaLabel={`Plans with ${planner === 'agy' ? 'Antigravity' : 'Claude Code'}`}
+            disabled={planning}
+            label={
+              <>
+                <span className="faint">Plans with</span> <i className={`dot ${planner}`} aria-hidden /> {planner === 'agy' ? 'Antigravity' : 'Claude'}
+              </>
+            }
+          >
+            {(close) => (
+              <>
+                <p className="menu-title">Who writes the plan</p>
+                {(
+                  [
+                    ['claude', 'Claude Code'],
+                    ['agy', 'Antigravity'],
+                  ] as const
+                ).map(([id, name]) => (
+                  <button key={id} role="menuitemradio" aria-checked={planner === id} onClick={() => (setPlanner(id), close())}>
+                    <i className={`dot ${id}`} aria-hidden /> {name}
+                    {planner === id && <Tick />}
+                  </button>
+                ))}
+                <p className="menu-foot faint">It reads your project without changing anything, with the model and effort you picked for it.</p>
+              </>
+            )}
+          </Popover>
           {AGENTS.map((a) => {
             const models = a.id === 'agy' ? (agyModels ?? []) : a.models;
             const pick = choices[a.id] ?? {};
@@ -291,6 +330,30 @@ export function Home({
         </p>
       )}
     </section>
+  );
+}
+
+/** The conversation so far: your messages on the right, the planner's on the left. */
+export function Chat({ turns }: { turns: ChatTurn[] }) {
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Braces matter: newer Chromium returns a promise from scrollIntoView, and React would call it on unmount.
+    end.current?.scrollIntoView({ block: 'end' });
+  }, [turns.length]);
+  return (
+    <div className="chat" aria-label="Conversation" role="log">
+      {turns.map((t, i) => (
+        <div key={i} className={`bubble ${t.who}`} data-testid={`chat-${t.who}`}>
+          {t.who !== 'you' && (
+            <span className="by">
+              <i className={`dot ${t.who}`} aria-hidden /> {t.who === 'agy' ? 'Antigravity' : 'Claude'}
+            </span>
+          )}
+          {t.text}
+        </div>
+      ))}
+      <div ref={end} />
+    </div>
   );
 }
 
