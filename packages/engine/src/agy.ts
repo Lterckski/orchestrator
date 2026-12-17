@@ -10,7 +10,7 @@ export interface AgyRun {
   worktree: string;
   prompt: string;
   stateDir: string;
-  kind: 'task' | 'review';
+  kind: 'task' | 'review' | 'plan';
   /** The done-check command agy may run (tasks only), e.g. "npm test". */
   allowCommand?: string;
   bin?: string;
@@ -26,17 +26,18 @@ export function agyBin(): string {
 }
 
 /** Per-run permissions. Passed with --settings, never saved to the user's agy settings. */
-export function agySettings(kind: 'task' | 'review', allowCommand?: string): string {
+export function agySettings(kind: 'task' | 'review' | 'plan', allowCommand?: string): string {
   const allow = READ_ONLY.map((c) => `command(${c})`);
   if (kind === 'task' && allowCommand) for (const p of checkPrograms(allowCommand)) allow.push(`command(${p})`);
   const deny = DENIED_COMMANDS.map((c) => `command(${c})`);
   return JSON.stringify({ permissions: { allow, deny } });
 }
 
-/** Run one agy job headless in its worktree. Tasks may edit files there; reviews are read-only. */
+/** Run one agy job headless in its worktree. Tasks may edit files there; reviews and plans are read-only. */
 export async function runAgy(run: AgyRun): Promise<AgentResult> {
   const bin = run.bin ?? agyBin();
-  const mode = run.kind === 'review' ? 'plan' : 'accept-edits';
+  // Only tasks may edit. Reviews and planning are read-only.
+  const mode = run.kind === 'task' ? 'accept-edits' : 'plan';
   const args = [
     '-p', run.prompt,
     '--output-format', 'json',

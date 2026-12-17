@@ -1,10 +1,23 @@
-import type { Subtask } from './plan.js';
+import type { Plan, Subtask } from './plan.js';
 
 /** Planner prompt for `claude -p` in plan mode, run at the top of the user's repo. */
-export function planPrompt(goal: string): string {
-  return `You are planning work for two coding agents that will run at the same time, each in its own git worktree of this repository: Claude Code ("claude") and Google Antigravity ("agy").
+/** One message in the chat with the planner. */
+export interface ChatTurn {
+  who: 'you' | 'claude' | 'agy';
+  text: string;
+}
+const WHO: Record<ChatTurn['who'], string> = { you: 'You', claude: 'Claude', agy: 'Antigravity' };
 
-Goal: ${goal}
+export function planPrompt(goal: string, ctx: { history?: ChatTurn[]; current?: Plan } = {}): string {
+  const chat = ctx.history?.length ? `\nThe conversation so far:\n${ctx.history.map((t) => `${WHO[t.who]}: ${t.text}`).join('\n')}\n` : '';
+  const current = ctx.current
+    ? `\nChange the current plan as the latest message asks. Keep the subtasks it doesn't mention as they are, ids included where you can. The current plan:\n\`\`\`json\n${JSON.stringify({ goal: ctx.current.goal, subtasks: ctx.current.subtasks.map(({ status: _s, ...t }) => t) }, null, 2)}\n\`\`\`\n`
+    : '';
+  return `You are planning work for two coding agents that will run at the same time, each in its own git worktree of this repository: Claude Code ("claude") and Google Antigravity ("agy").
+${chat}${current}
+Latest message: ${goal}
+
+If the latest message is not a request to change code or files here (for example a greeting, a question, or small talk), do not plan. Answer it briefly in plain text instead, and reply with only {"reply": "<your answer>"} in a \`\`\`json block.
 
 Read only what you need to plan (README, CLAUDE.md or AGENTS.md, the files the goal touches). Do not edit any file and do not run commands that change anything.
 
@@ -14,7 +27,7 @@ Rules for the plan:
 - owner: multi-file features and refactors -> "claude"; self-contained modules, tests, docs, boilerplate -> "agy". Then balance so both have work in the first wave when a subtask could go either way.
 - doneCheck: one shell command that proves the subtask works (for example "npm test"), or null when only a review can check it. It must not use git, rm, curl, wget or sudo.
 
-Reply with only this JSON in a \`\`\`json block, nothing else:
+Otherwise reply with only this JSON in a \`\`\`json block, nothing else:
 {
   "goal": "<the goal>",
   "subtasks": [

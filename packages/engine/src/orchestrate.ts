@@ -5,7 +5,7 @@ import { runClaude } from './claude.js';
 import { runShell } from './proc.js';
 import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf } from './git.js';
 import { nextWave, renderPlanMd, validatePlan, type Owner, type Plan, type Subtask } from './plan.js';
-import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief } from './prompts.js';
+import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief, type ChatTurn } from './prompts.js';
 import type { AgentResult, AgentSettings } from './types.js';
 import { noteGoal } from './projects.js';
 
@@ -42,17 +42,52 @@ export function loadPlan(repo: string): Plan {
   return JSON.parse(readFileSync(join(stateDirOf(repo), 'plan.json'), 'utf8')) as Plan;
 }
 
-/** Gate 1 input: ask Claude (read-only) for a plan, check it, save it. Starts nothing. */
-export async function makePlan(dir: string, goal: string, opts: EngineOptions = {}): Promise<Plan> {
+export type PlanOrReply = { plan: Plan } | { reply: string; by: Owner };
+
+/**
+ * Gate 1 input: ask the chosen planner (read-only) for a plan, or a plain answer when the message isn't a coding goal.
+ * With `current`, the planner changes that plan as asked. A plan is checked and saved; nothing starts.
+ */
+export async function planOrReply(
+  dir: string,
+  message: string,
+  opts: EngineOptions & { planner?: Owner; history?: ChatTurn[]; current?: Plan } = {},
+): Promise<PlanOrReply> {
   const { repo, base, baseSha } = await preflight(dir);
   const state = stateFiles(repo);
-  const r = await runClaude({ id: 'plan', worktree: repo, prompt: planPrompt(goal), stateDir: state, kind: 'plan', bin: opts.claudeBin, settings: opts.agents?.claude });
-  if (r.outcome !== 'done') throw new Error(r.outcome === 'cap' ? 'Claude has hit its usage limit, so it cannot plan right now.' : `Planning failed: ${r.response || r.rawErr.trim() || 'no answer'}`);
-  const { plan, errors } = validatePlan(extractJson(r.response), { base, baseSha });
+  const by: Owner = opts.planner ?? 'claude';
+  const prompt = planPrompt(message, { history: opts.history, current: opts.current });
+  const run = { id: 'plan', worktree: repo, prompt, stateDir: state, kind: 'plan' as const };
+  const r =
+    by === 'agy'
+      ? await runAgy({ ...run, bin: opts.agyBin, settings: opts.agents?.agy })
+      : await runClaude({ ...run, bin: opts.claudeBin, settings: opts.agents?.claude });
+  const name = by === 'agy' ? 'Antigravity' : 'Claude';
+  if (r.outcome !== 'done') throw new Error(r.outcome === 'cap' ? `${name} has hit its usage limit, so it cannot plan right now.` : `Planning failed: ${r.response || r.rawErr.trim() || 'no answer'}`);
+  const raw = extractJson(r.response) as { reply?: unknown };
+  if (raw && typeof raw.reply === 'string' && raw.reply.trim()) return { reply: raw.reply.trim(), by };
+  const { plan, errors } = validatePlan(raw, { base, baseSha });
   if (!plan) throw new Error(`The plan has problems:\n- ${errors.join('\n- ')}`);
-  plan.goal = goal;
+  plan.goal = opts.current?.goal ?? message;
   savePlan(repo, plan);
-  noteGoal(repo, goal);
+  if (!opts.current) noteGoal(repo, message);
+  return { plan };
+}
+
+/** Plan a goal. Throws with the planner's answer if it replied instead of planning. */
+export async function makePlan(dir: string, goal: string, opts: EngineOptions & { planner?: Owner } = {}): Promise<Plan> {
+  const r = await planOrReply(dir, goal, opts);
+  if ('reply' in r) throw new Error(`No plan made. The planner replied: ${r.reply}`);
+  return r.plan;
+}
+
+/** Hand a planned job to the other agent. Only before the run starts. */
+export function moveJob(repo: string, plan: Plan, id: string, owner: Owner): Plan {
+  const job = plan.subtasks.find((s) => s.id === id);
+  if (!job) throw new Error(`No job ${id} in this plan.`);
+  if (job.status !== 'planned') throw new Error(`Job ${id} has already started.`);
+  job.owner = owner;
+  savePlan(repo, plan);
   return plan;
 }
 
