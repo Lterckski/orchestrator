@@ -9,7 +9,7 @@ export type SidebarData = {
   tasks: { path: string; goals: GoalNote[] }[];
 };
 export type Agents = Partial<Record<Owner, AgentSettings>>;
-export type AskOpts = { agents: Agents; planner: Owner; history: ChatTurn[]; edit?: boolean };
+export type AskOpts = { agents: Agents; planner: Owner; only?: Owner; history: ChatTurn[]; edit?: boolean };
 /** One model and, when its name carries the effort (gemini-4-neon-high), the efforts it comes in. */
 export type ModelGroup = { model: string; efforts: string[] };
 export type RepoInfo = { repo: string; base: string; baseSha: string };
@@ -29,7 +29,9 @@ const api = {
   openRun: (dir: string, run: string): Promise<Result<Plan>> => ipcRenderer.invoke('run:open', dir, run),
   newTask: (goal: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('task:new', goal),
   showFolder: (dir: string): Promise<void> => ipcRenderer.invoke('folder:show', dir),
-  askPlanner: (dir: string, message: string, opts: AskOpts): Promise<Result<PlanOrReply>> => ipcRenderer.invoke('plan:ask', dir, message, opts),
+  askPlanner: (dir: string, message: string, opts: AskOpts): Promise<Result<PlanOrReply | null>> => ipcRenderer.invoke('plan:ask', dir, message, opts),
+  /** Stop planning or the run in this folder. A stopped askPlanner answers null. */
+  stop: (dir: string): Promise<void> => ipcRenderer.invoke('stop', dir),
   moveJob: (dir: string, id: string, owner: Owner): Promise<Result<Plan>> => ipcRenderer.invoke('plan:move', dir, id, owner),
   startRun: (dir: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:start', dir, agents),
   resumeRun: (dir: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:resume', dir, agents),

@@ -23,7 +23,7 @@ describe('runAgy', () => {
     expect(r.response).toBe('hi');
     expect(readFileSync(join(dir, 'agy.cwd'), 'utf8').trim()).toBe(realpathSync(dir));
     const a = args();
-    expect(a.slice(0, 6)).toEqual(['-p', 'do it', '--output-format', 'json', '--mode', 'accept-edits']);
+    expect(a.slice(0, 6)).toEqual(['-p', 'do it', '--output-format', 'stream-json', '--mode', 'accept-edits']);
   });
 
   it('passes the chosen model and effort', async () => {
@@ -75,6 +75,32 @@ describe('runAgy', () => {
     const { dir, bin, state } = setup(`echo '{"status":"ERROR","response":"I added a 429 rate limit and quota check but the tests fail"}'; exit 1`);
     const r = await runAgy({ id: 't5', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
     expect(r.outcome).toBe('failed');
+  });
+
+  it('reads the streamed result, hands each line on as it arrives and saves only the result', async () => {
+    const text = `echo '{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE","text_delta":"quota 429"}}'`;
+    const { dir, bin, state } = setup(`${text}\necho '{"event":"result","result":{"status":"SUCCESS","response":"streamed"}}'`);
+    const lines: string[] = [];
+    const r = await runAgy({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin, onLine: (l) => lines.push(l) });
+    expect(r).toMatchObject({ outcome: 'done', status: 'SUCCESS', response: 'streamed' });
+    expect(lines).toHaveLength(2);
+    expect(JSON.parse(readFileSync(join(state, 'runs', 't1.task.json'), 'utf8'))).toEqual({ status: 'SUCCESS', response: 'streamed' });
+  });
+
+  it('spots the cap in a streamed result, but not in the streamed work of a job that broke off', async () => {
+    const run = async (body: string) => {
+      const { dir, bin, state } = setup(body);
+      return (await runAgy({ id: 't2', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin })).outcome;
+    };
+    expect(await run(`echo '{"event":"result","result":{"status":"ERROR","error":"RESOURCE_EXHAUSTED: quota"}}'; exit 1`)).toBe('cap');
+    expect(await run(`echo '{"event":"result","result":{"status":"ERROR","error":{"code":429}}}'; exit 1`)).toBe('cap');
+    expect(await run(`echo '{"event":"step_update","step_update":{"text_delta":"add a 429 rate limit"}}'; exit 1`)).toBe('failed');
+  });
+
+  it('notes a command agy was refused, from the streamed result', async () => {
+    const { dir, bin, state } = setup(`echo '{"event":"result","result":{"status":"SUCCESS","response":"","denied_actions":[{"action":"command"}]}}'`);
+    const r = await runAgy({ id: 't4', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin });
+    expect(r).toMatchObject({ outcome: 'failed', status: 'EMPTY', denied: true });
   });
 
   it('treats SUCCESS with an empty answer as a failure, and notes a refused command', async () => {

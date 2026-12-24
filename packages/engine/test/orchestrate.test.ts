@@ -84,6 +84,23 @@ describe('orchestrate', () => {
     expect(existsSync(join(bins, 'claude.reviews'))).toBe(true);
   });
 
+  it("reports each job's steps and current action live, and keeps the step list out of the merge", async () => {
+    const { repo, bins, opts } = setup(two);
+    writeFileSync(join(bins, 'steps'), '0');
+    const events: EngineEvent[] = [];
+    const plan = await runAll(repo, await makePlan(repo, 'g', opts), { ...opts, onEvent: (e) => events.push(e) });
+    const steps = (id: string) => [
+      { text: 'Read the code', done: true },
+      { text: `Write ${id}.txt`, done: false },
+      { text: 'Check it', done: false },
+    ];
+    expect(events).toContainEqual({ type: 'progress', id: 't1', agent: 'claude', kind: 'task', action: 'Running a command', steps: steps('t1') });
+    expect(events).toContainEqual({ type: 'progress', id: 't2', agent: 'agy', kind: 'task', action: 'Editing notes.md', steps: steps('t2') });
+    await mergeApproved(repo, plan, ['t1', 't2']);
+    expect(existsSync(join(repo, 't1.txt'))).toBe(true);
+    expect(existsSync(join(repo, 'JOB_STEPS.md'))).toBe(false);
+  });
+
   it('on the Google cap, holds later agy jobs, keeps Claude going and lets Claude review', async () => {
     const { repo, bins, opts } = setup([
       ...two,

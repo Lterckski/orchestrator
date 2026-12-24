@@ -23,7 +23,10 @@ From inside a git repo with everything committed:
 ```bash
 orchestrator start "add a settings page and tests for it"
 orchestrator status
+orchestrator start --only claude "fix the typos in the docs"   # or --only agy
 ```
+
+With `--only`, that one agent plans, does the jobs and reviews them (each review is a separate read-only run). If it hits its usage limit, its jobs wait on hold until you resume.
 
 Everything a run produces goes in `orchestrator/` inside your repo (git ignores it): the current plan (`plan.json`, `plan.md`), raw runs and `ledger.jsonl`. Each run also keeps its own plan, briefs, handoffs and reviews in `orchestrator/history/<run>/`, so an older run can be reopened and merged later.
 
@@ -35,7 +38,7 @@ Set `CLAUDE_BIN` or `AGY_BIN` if those commands aren't on your PATH.
 import { makePlan, runAll, mergeApproved } from '@orchestrator/engine';
 
 const plan = await makePlan(repo, goal);            // show it, wait for a yes
-await runAll(repo, plan, { onEvent: console.log }); // live events for a UI
+await runAll(repo, plan, { onEvent: console.log }); // live events for a UI, with each job's steps and current action
 await mergeApproved(repo, plan, ['t1', 't2']);       // after a second yes
 ```
 

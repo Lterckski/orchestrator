@@ -1,11 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
 import { runShell } from './proc.js';
 import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf, tracksStateDir } from './git.js';
-import { nextWave, renderPlanMd, validatePlan, type Owner, type Plan, type Subtask } from './plan.js';
+import { AGENT_NAMES, nextWave, renderPlanMd, validatePlan, type Owner, type Plan, type Subtask } from './plan.js';
 import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief, type ChatTurn } from './prompts.js';
+import { STEPS_FILE, actionOf, parseSteps, type Step } from './progress.js';
 import type { AgentResult, AgentSettings } from './types.js';
 import { noteGoal } from './projects.js';
 
@@ -13,6 +14,8 @@ export type EngineEvent =
   | { type: 'status'; id: string; status: Subtask['status']; note?: string }
   | { type: 'agent-start'; id: string; agent: Owner; kind: 'task' | 'review' | 'fix' }
   | { type: 'agent-end'; id: string; agent: Owner; kind: 'task' | 'review' | 'fix'; outcome: AgentResult['outcome']; verdict?: 'PASS' | 'CHANGES' }
+  /** What a running agent is doing now, and its step list (empty for reviews, and until the job writes one). */
+  | { type: 'progress'; id: string; agent: Owner; kind: 'task' | 'review' | 'fix'; action: string; steps: Step[] }
   | { type: 'held'; agent: Owner; reason: string }
   | { type: 'message'; text: string };
 
@@ -24,6 +27,8 @@ export interface EngineOptions {
   onEvent?: (e: EngineEvent) => void;
   /** Asked before merging finished subtasks that a later wave needs. Return false to stop there. */
   approveMergeBetweenWaves?: (ids: string[]) => Promise<boolean>;
+  /** Aborting it stops planning, or every job of a run. Unfinished jobs go on hold; finished ones stay ready to merge. */
+  signal?: AbortSignal;
 }
 
 const stateFiles = (repo: string) => {
@@ -83,27 +88,29 @@ export type PlanOrReply = { plan: Plan } | { reply: string; by: Owner };
 
 /**
  * Gate 1 input: ask the chosen planner (read-only) for a plan, or a plain answer when the message isn't a coding goal.
- * With `current`, the planner changes that plan as asked. A plan is checked and saved; nothing starts.
+ * With `only`, that agent plans, does and reviews everything. With `current`, the planner changes that plan as asked, and the plan keeps its agents. A plan is checked and saved; nothing starts.
  */
 export async function planOrReply(
   dir: string,
   message: string,
-  opts: EngineOptions & { planner?: Owner; history?: ChatTurn[]; current?: Plan } = {},
+  opts: EngineOptions & { planner?: Owner; only?: Owner; history?: ChatTurn[]; current?: Plan } = {},
 ): Promise<PlanOrReply> {
   const { repo, base, baseSha } = await preflight(dir);
   const state = stateFiles(repo);
-  const by: Owner = opts.planner ?? 'claude';
-  const prompt = planPrompt(message, { history: opts.history, current: opts.current });
-  const run = { id: 'plan', worktree: repo, prompt, stateDir: state, kind: 'plan' as const };
+  const only = opts.current ? opts.current.only : opts.only;
+  const by: Owner = only ?? opts.planner ?? 'claude';
+  const prompt = planPrompt(message, { history: opts.history, current: opts.current, only });
+  const run = { id: 'plan', worktree: repo, prompt, stateDir: state, kind: 'plan' as const, signal: opts.signal };
   const r =
     by === 'agy'
       ? await runAgy({ ...run, bin: opts.agyBin, settings: opts.agents?.agy })
       : await runClaude({ ...run, bin: opts.claudeBin, settings: opts.agents?.claude });
-  const name = by === 'agy' ? 'Antigravity' : 'Claude';
+  const name = AGENT_NAMES[by];
+  if (r.outcome === 'stopped') throw new Error('Planning was stopped.');
   if (r.outcome !== 'done') throw new Error(r.outcome === 'cap' ? `${name} has hit its usage limit, so it cannot plan right now.` : `Planning failed: ${r.response || r.rawErr.trim() || 'no answer'}`);
   const raw = extractJson(r.response) as { reply?: unknown };
   if (raw && typeof raw.reply === 'string' && raw.reply.trim()) return { reply: raw.reply.trim(), by };
-  const { plan, errors } = validatePlan(raw, { base, baseSha });
+  const { plan, errors } = validatePlan(raw, { base, baseSha, only });
   if (!plan) throw new Error(`The plan has problems:\n- ${errors.join('\n- ')}`);
   plan.goal = opts.current?.goal ?? message;
   plan.run = opts.current ? opts.current.run : newRun(repo);
@@ -113,7 +120,7 @@ export async function planOrReply(
 }
 
 /** Plan a goal. Throws with the planner's answer if it replied instead of planning. */
-export async function makePlan(dir: string, goal: string, opts: EngineOptions & { planner?: Owner } = {}): Promise<Plan> {
+export async function makePlan(dir: string, goal: string, opts: EngineOptions & { planner?: Owner; only?: Owner } = {}): Promise<Plan> {
   const r = await planOrReply(dir, goal, opts);
   if ('reply' in r) throw new Error(`No plan made. The planner replied: ${r.reply}`);
   return r.plan;
@@ -124,9 +131,19 @@ export function moveJob(repo: string, plan: Plan, id: string, owner: Owner): Pla
   const job = plan.subtasks.find((s) => s.id === id);
   if (!job) throw new Error(`No job ${id} in this plan.`);
   if (job.status !== 'planned') throw new Error(`Job ${id} has already started.`);
+  if (plan.only && owner !== plan.only) throw new Error(`This plan uses ${AGENT_NAMES[plan.only]} only.`);
   job.owner = owner;
   savePlan(repo, plan);
   return plan;
+}
+
+/** A job's step list as it stands. Empty when the job hasn't written one. */
+function readSteps(worktree: string): Step[] {
+  try {
+    return parseSteps(readFileSync(join(worktree, STEPS_FILE), 'utf8'));
+  } catch {
+    return [];
+  }
 }
 
 /** Run every wave of an approved plan: jobs in parallel, then cross-review, one fix round. Never merges into the base without asking. */
@@ -145,26 +162,42 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     emit({ type: 'status', id: s.id, status, note });
   };
 
-  const run = async (agent: Owner, id: string, worktree: string, prompt: string, kind: 'task' | 'review', allowCommand?: string) => {
+  const run = async (agent: Owner, s: Subtask, worktree: string, prompt: string, job: 'task' | 'review' | 'fix') => {
+    opts.signal?.throwIfAborted();
+    const id = job === 'fix' ? `${s.id}-fix` : s.id;
+    const kind = job === 'review' ? 'review' : 'task';
+    const allowCommand = kind === 'task' ? s.doneCheck ?? undefined : undefined;
+    let action = 'Starting';
+    let last = '';
+    const onLine = (line: string) => {
+      action = actionOf(line) ?? action;
+      const e: EngineEvent = { type: 'progress', id: s.id, agent, kind: job, action, steps: job === 'review' ? [] : readSteps(worktree) };
+      const now = JSON.stringify(e);
+      if (now !== last) emit(e);
+      last = now;
+    };
     const r =
       agent === 'agy'
-        ? await runAgy({ id, worktree, prompt, stateDir: state, kind, allowCommand, bin: opts.agyBin, settings: opts.agents?.agy })
-        : await runClaude({ id, worktree, prompt, stateDir: state, kind, allowCommand, bin: opts.claudeBin, settings: opts.agents?.claude });
+        ? await runAgy({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.agyBin, settings: opts.agents?.agy, signal: opts.signal })
+        : await runClaude({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.claudeBin, settings: opts.agents?.claude, signal: opts.signal });
+    if (r.outcome === 'stopped') opts.signal?.throwIfAborted();
     if (r.outcome === 'cap' && !capped[agent]) {
       capped[agent] = true;
-      emit({ type: 'held', agent, reason: `${agent} hit its usage limit. Its jobs that haven't started are on hold; the other side keeps going.` });
+      emit({ type: 'held', agent, reason: `${agent} hit its usage limit. Its jobs that haven't started are on hold${plan.only ? '' : '; the other side keeps going'}.` });
     }
     return r;
   };
 
   const doneCheck = async (s: Subtask, wt: string) => {
     if (!s.doneCheck) return 'review only';
-    const r = await runShell(s.doneCheck, { cwd: wt, timeoutMs: 15 * 60_000 });
+    const r = await runShell(s.doneCheck, { cwd: wt, timeoutMs: 15 * 60_000, signal: opts.signal });
+    opts.signal?.throwIfAborted();
     const tail = (r.stdout + r.stderr).trim().split('\n').slice(-15).join('\n');
     return r.code === 0 ? `pass\n${tail}` : `FAIL (exit ${r.code})\n${tail}`;
   };
 
   const collectHandoff = (s: Subtask, wt: string) => {
+    rmSync(join(wt, STEPS_FILE), { recursive: true, force: true }); // only for watching: never part of the change
     const from = join(wt, 'HANDOFF.md');
     const to = join(files, 'handoffs', `${s.id}.md`);
     if (existsSync(from)) renameSync(from, to);
@@ -173,11 +206,11 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
 
   const review = async (s: Subtask, wt: string, check: string, handoff: string) => {
     const other: Owner = s.owner === 'claude' ? 'agy' : 'claude';
-    const reviewer: Owner = capped[other] ? s.owner : other;
+    const reviewer: Owner = plan.only ?? (capped[other] ? s.owner : other);
     const prompt = reviewPrompt(s, { diff: await diffAgainst(repo, plan.base, jobRef(plan, s.id)), checkResult: check, handoff });
     writeFileSync(join(files, 'reviews', `${s.id}.prompt.md`), prompt);
     emit({ type: 'agent-start', id: s.id, agent: reviewer, kind: 'review' });
-    const r = await run(reviewer, s.id, wt, prompt, 'review');
+    const r = await run(reviewer, s, wt, prompt, 'review');
     // No answer is no verdict: there is nothing to fix, and it must not look like a pass.
     const verdict = r.outcome === 'done' ? parseVerdict(r.response) : undefined;
     writeFileSync(join(files, 'reviews', `${s.id}.md`), r.outcome === 'done' ? r.response : `(review did not finish: ${r.outcome})`);
@@ -192,7 +225,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     writeFileSync(join(files, 'tasks', `${s.id}.md`), brief);
     setStatus(s, 'working');
     emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'task' });
-    const r = await run(s.owner, s.id, wt, brief, 'task', s.doneCheck ?? undefined);
+    const r = await run(s.owner, s, wt, brief, 'task');
     emit({ type: 'agent-end', id: s.id, agent: s.owner, kind: 'task', outcome: r.outcome });
     if (r.outcome === 'cap') return setStatus(s, 'held', `${s.owner} usage limit`);
     if (r.outcome === 'failed') return setStatus(s, 'failed', r.denied ? 'it was refused a command it needed' : 'the agent failed; see orchestrator/runs');
@@ -206,7 +239,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
       const fix = fixBrief(s, wt, rv.text);
       writeFileSync(join(files, 'tasks', `${s.id}.fix.md`), fix);
       emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'fix' });
-      const f = await run(s.owner, `${s.id}-fix`, wt, fix, 'task', s.doneCheck ?? undefined);
+      const f = await run(s.owner, s, wt, fix, 'fix');
       emit({ type: 'agent-end', id: s.id, agent: s.owner, kind: 'fix', outcome: f.outcome });
       handoff = collectHandoff(s, wt) || handoff;
       check = await doneCheck(s, wt);
@@ -215,10 +248,10 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     setStatus(s, 'reviewed', `${rv.reviewer} review${rv.verdict ? `: ${rv.verdict}` : ' did not finish'}; check: ${check.split('\n')[0]}`);
   };
 
-  for (;;) {
+  while (!opts.signal?.aborted) {
     const wave = nextWave(plan);
     if (wave.length) {
-      await Promise.all(wave.map((s) => runOne(s).catch((e: Error) => setStatus(s, 'failed', e.message))));
+      await Promise.all(wave.map((s) => runOne(s).catch((e: Error) => (opts.signal?.aborted ? setStatus(s, 'held', 'stopped before it finished') : setStatus(s, 'failed', e.message)))));
       continue;
     }
     // Later subtasks wait for reviewed work they depend on. That work must be merged first, with the user's yes.
@@ -229,7 +262,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     await mergeApproved(repo, plan, needed.map((s) => s.id));
   }
   // Anything still planned can't start (its dependency failed, was held or wasn't merged).
-  for (const s of plan.subtasks) if (s.status === 'planned') setStatus(s, 'held', 'waiting on an earlier subtask');
+  for (const s of plan.subtasks) if (s.status === 'planned') setStatus(s, 'held', opts.signal?.aborted ? 'stopped before it started' : 'waiting on an earlier subtask');
   return plan;
 }
 

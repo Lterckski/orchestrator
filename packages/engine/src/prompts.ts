@@ -1,4 +1,5 @@
-import type { Plan, Subtask } from './plan.js';
+import { AGENT_NAMES, type Owner, type Plan, type Subtask } from './plan.js';
+import { STEPS_FILE } from './progress.js';
 import { READ_ONLY } from './types.js';
 
 /** Planner prompt for `claude -p` in plan mode, run at the top of the user's repo. */
@@ -7,14 +8,20 @@ export interface ChatTurn {
   who: 'you' | 'claude' | 'agy';
   text: string;
 }
-const WHO: Record<ChatTurn['who'], string> = { you: 'You', claude: 'Claude', agy: 'Antigravity' };
+const WHO: Record<ChatTurn['who'], string> = { you: 'You', ...AGENT_NAMES };
 
-export function planPrompt(goal: string, ctx: { history?: ChatTurn[]; current?: Plan } = {}): string {
+export function planPrompt(goal: string, ctx: { history?: ChatTurn[]; current?: Plan; only?: Owner } = {}): string {
   const chat = ctx.history?.length ? `\nThe conversation so far:\n${ctx.history.map((t) => `${WHO[t.who]}: ${t.text}`).join('\n')}\n` : '';
   const current = ctx.current
     ? `\nChange the current plan as the latest message asks. Keep the subtasks it doesn't mention as they are, ids included where you can. The current plan:\n\`\`\`json\n${JSON.stringify({ goal: ctx.current.goal, subtasks: ctx.current.subtasks.map(({ status: _s, ...t }) => t) }, null, 2)}\n\`\`\`\n`
     : '';
-  return `You are planning work for two coding agents that will run at the same time, each in its own git worktree of this repository: Claude Code ("claude") and Google Antigravity ("agy").
+  const team = ctx.only
+    ? `You are planning work for one coding agent, ${AGENT_NAMES[ctx.only]} ("${ctx.only}"). It runs several subtasks at the same time, each in its own git worktree of this repository.`
+    : 'You are planning work for two coding agents that will run at the same time, each in its own git worktree of this repository: Claude Code ("claude") and Google Antigravity ("agy").';
+  const ownerRule = ctx.only
+    ? `Every subtask's owner is "${ctx.only}".`
+    : 'owner: multi-file features and refactors -> "claude"; self-contained modules, tests, docs, boilerplate -> "agy". Then balance so both have work in the first wave when a subtask could go either way.';
+  return `${team}
 ${chat}${current}
 Latest message: ${goal}
 
@@ -25,14 +32,14 @@ Read only what you need to plan (README, CLAUDE.md or AGENTS.md, the files the g
 Rules for the plan:
 - 2 to 6 subtasks, ids t1, t2, ... in order.
 - Subtasks that could run at the same time MUST NOT change the same file. If two need the same file, make one depend on the other.
-- owner: multi-file features and refactors -> "claude"; self-contained modules, tests, docs, boilerplate -> "agy". Then balance so both have work in the first wave when a subtask could go either way.
+- ${ownerRule}
 - doneCheck: one shell command that proves the subtask works (for example "npm test"), or null when only a review can check it. It must not use git, rm, curl, wget or sudo.
 
 Otherwise reply with only this JSON in a \`\`\`json block, nothing else:
 {
   "goal": "<the goal>",
   "subtasks": [
-    { "id": "t1", "title": "<short imperative>", "owner": "claude" | "agy", "files": ["<path>", ...], "dependsOn": ["<id>", ...], "doneCheck": "<command>" | null }
+    { "id": "t1", "title": "<short imperative>", "owner": ${ctx.only ? `"${ctx.only}"` : '"claude" | "agy"'}, "files": ["<path>", ...], "dependsOn": ["<id>", ...], "doneCheck": "<command>" | null }
   ]
 }`;
 }
@@ -57,10 +64,12 @@ Done when: ${s.doneCheck ? `\`${s.doneCheck}\` passes` : 'a reviewer can confirm
 
 Rules:
 - Follow CLAUDE.md or AGENTS.md in this folder if present.
-- Change only the files listed above, and only inside this folder.
+- Change only the files listed above (and ${STEPS_FILE} and HANDOFF.md, see below), and only inside this folder.
 - Commands: you may run read-only ones (${READ_ONLY.join(', ')})${s.doneCheck ? ` and \`${s.doneCheck}\`` : ''}. Any other command, also inside a pipe, is refused and ends your job, so don't try git, rm, curl, wget, sudo or installs. Do not commit or push.
 - Do the work yourself. Do not start other agents or sessions.
 - Stop when the task is done${s.doneCheck ? ` and \`${s.doneCheck}\` passes` : ''}. Do not add features that were not asked for.
+
+First step: write ${STEPS_FILE} in this folder with 3 to 6 short steps for this task, one per line, like "- [ ] Read how sign-in works". The user watches this file while you work, so change a step to "- [x]" as soon as it is done, before you start the next one. Then carry on with the task.
 
 Last step: write HANDOFF.md in this folder with three short sections: what you did, what you left undone, and anything the reviewer must know.`;
 }

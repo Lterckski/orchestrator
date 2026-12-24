@@ -9,7 +9,7 @@ import { Office } from './Office';
 import { Setup } from './Setup';
 import { Working } from './Working';
 import { Sidebar } from './Sidebar';
-import { Home, Chat, loadChoices, type AgentChoices } from './Home';
+import { Home, Chat, StopPlanning, loadChoices, type AgentChoices } from './Home';
 import { deskReducer, emptyDesks } from './desks';
 
 type Stage = 'start' | 'planning' | 'plan' | 'running' | 'merge' | 'done';
@@ -37,7 +37,6 @@ export function App() {
   const [merged, setMerged] = useState<string[]>([]);
   const [checks, setChecks] = useState<AgentCheck[] | null>(null);
   const recheck = () => api.checkAgents().then(setChecks);
-  const agentsReady = !!checks && checks.every((c) => c.ok);
   useEffect(() => {
     recheck();
   }, []);
@@ -49,8 +48,18 @@ export function App() {
   const [chat, setChat] = useState<ChatTurn[]>([]);
   const [planner, setPlannerState] = useState<Owner>(() => (localStorage.getItem('planner') === 'agy' ? 'agy' : 'claude'));
   const setPlanner = (o: Owner) => (setPlannerState(o), localStorage.setItem('planner', o));
+  /** One agent for everything, or null for both side by side. A plan already made keeps its own (plan.only). */
+  const [only, setOnlyState] = useState<Owner | null>(() => {
+    const o = localStorage.getItem('only');
+    return o === 'claude' || o === 'agy' ? o : null;
+  });
+  const setOnly = (o: Owner | null) => (setOnlyState(o), o ? localStorage.setItem('only', o) : localStorage.removeItem('only'));
+  // An agent that won't be used doesn't have to be installed.
+  const needed = checks?.filter((c) => !only || c.agent === only);
+  const agentsReady = !!needed && needed.every((c) => c.ok);
   const [edit, setEdit] = useState('');
   const [editing, setEditing] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [editNote, setEditNote] = useState<ChatTurn | null>(null);
   const pickView = (v: 'board' | 'office') => (setView(v), localStorage.setItem('view', v));
 
@@ -102,15 +111,17 @@ export function App() {
       dir = t.value.repo;
     }
     const message = goal.trim();
-    const r = await api.askPlanner(dir, message, { agents, planner, history: chat });
+    const r = await api.askPlanner(dir, message, { agents, planner, only: only ?? undefined, history: chat });
     relist();
-    if (r.ok && 'reply' in r.value) {
+    if (r.ok && !r.value) {
+      setStage('start'); // stopped: the goal is still in the box
+    } else if (r.ok && r.value && 'reply' in r.value) {
       // Not a coding goal: answer it and stay here, ready for the next message.
       setChat([...chat, { who: 'you', text: message }, { who: r.value.by, text: r.value.reply }]);
       setGoal('');
       setStage('start');
     } else if (r.ok) {
-      if (!('plan' in r.value)) return;
+      if (!r.value || !('plan' in r.value)) return;
       setPlan(r.value.plan);
       setEditNote(null);
       setStage('plan');
@@ -129,6 +140,7 @@ export function App() {
     const r = await api.askPlanner(repo.repo, message, { agents, planner, history: chat, edit: true });
     setEditing(false);
     if (!r.ok) return setError(r.error);
+    if (!r.value) return; // stopped
     setEdit('');
     if ('reply' in r.value) setEditNote({ who: r.value.by, text: r.value.reply });
     else {
@@ -147,6 +159,7 @@ export function App() {
   async function start(resume = false) {
     if (!repo || !plan) return;
     setStage('running');
+    setStopping(false);
     setPast(false);
     setError('');
     deskEvent('reset');
@@ -155,6 +168,13 @@ export function App() {
     if (r.ok) setPlan(r.value);
     else setError(r.error);
     setStage('merge');
+  }
+
+  function stopRun() {
+    if (!repo) return;
+    setStopping(true);
+    setGate(null);
+    api.stop(repo.repo);
   }
 
   async function merge(ids: string[]) {
@@ -277,6 +297,7 @@ export function App() {
               planning={stage === 'planning'}
               canPlan={agentsReady && !checking}
               onPlan={makePlan}
+              onStop={repo ? () => api.stop(repo.repo) : undefined}
               onChooseFolder={choose}
               onOpenFolder={(path) => open(path, false, goal)}
               onNoFolder={() => (setRepo(null), setTaskMode(true), setRepoError(''))}
@@ -285,8 +306,10 @@ export function App() {
               chat={chat}
               planner={planner}
               setPlanner={setPlanner}
+              only={only}
+              setOnly={setOnly}
             >
-              {checks && stage === 'start' && <Setup checks={checks} onRecheck={recheck} />}
+              {needed && stage === 'start' && <Setup checks={needed} onRecheck={recheck} />}
             </Home>
           </main>
         )}
@@ -298,17 +321,19 @@ export function App() {
                 <p className="eyebrow">The plan</p>
                 <Goal text={plan.goal} />
                 <p className="faint summary">
-                  {plan.subtasks.length} jobs: Claude takes {counts.claude}, Antigravity takes {counts.agy}. Each side reviews the other's work.
+                  {plan.only
+                    ? `${plan.subtasks.length} jobs for ${plan.only === 'agy' ? 'Antigravity' : 'Claude'}. It also reviews them, each in a fresh read-only run.`
+                    : `${plan.subtasks.length} jobs: Claude takes ${counts.claude}, Antigravity takes ${counts.agy}. Each side reviews the other's work.`}
                 </p>
               </div>
               <div className="actions">
                 <button onClick={reset}>Cancel</button>
-                <button className="primary" onClick={() => start()}>
+                <button className="primary" onClick={() => start()} disabled={editing}>
                   Approve and start
                 </button>
               </div>
             </div>
-            <Lanes plan={plan} activity={{}} live={false} onMove={move} />
+            <Lanes plan={plan} activity={{}} live={false} onMove={plan.only ? undefined : move} />
             <div className="plan-chat">
               {editNote && <Chat turns={[editNote]} />}
               <div className="row">
@@ -316,20 +341,23 @@ export function App() {
                   aria-label="Change the plan"
                   rows={1}
                   value={edit}
-                  placeholder="Ask for a change, like “merge t2 into t1” or “give the tests to Claude”"
+                  placeholder={`Ask for a change, like “merge t2 into t1”${plan.only ? '' : ' or “give the tests to Claude”'}`}
                   onChange={(e) => setEdit(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && (e.preventDefault(), askEdit())}
                   disabled={editing}
                 />
                 {editing ? (
-                  <Working kind="planning" />
+                  <>
+                    <Working kind="planning" />
+                    <StopPlanning onStop={repo ? () => api.stop(repo.repo) : undefined} />
+                  </>
                 ) : (
                   <button onClick={askEdit} disabled={!edit.trim()}>
                     Change plan
                   </button>
                 )}
               </div>
-              <p className="faint">Or drag a card to the other side to switch who does it.</p>
+              {!plan.only && <p className="faint">Or drag a card to the other side to switch who does it.</p>}
             </div>
           </main>
         )}
@@ -338,16 +366,21 @@ export function App() {
           <main className="stage">
             <div className="stage-head">
               <div className="head-text">
-                <p className="eyebrow">Running side by side</p>
+                <p className="eyebrow">{plan.only ? `Running with ${plan.only === 'agy' ? 'Antigravity' : 'Claude'} only` : 'Running side by side'}</p>
                 <Goal text={plan.goal} />
                 <Working kind="running" />
               </div>
-              <div className="view-switch" role="group" aria-label="View">
-                <button aria-pressed={view === 'board'} onClick={() => pickView('board')}>
-                  Board
-                </button>
-                <button aria-pressed={view === 'office'} onClick={() => pickView('office')}>
-                  Office
+              <div className="actions">
+                <div className="view-switch" role="group" aria-label="View">
+                  <button aria-pressed={view === 'board'} onClick={() => pickView('board')}>
+                    Board
+                  </button>
+                  <button aria-pressed={view === 'office'} onClick={() => pickView('office')}>
+                    Office
+                  </button>
+                </div>
+                <button onClick={stopRun} disabled={stopping} title="Stops every running job. Finished jobs can still be merged; the rest go on hold.">
+                  {stopping ? 'Stopping…' : 'Stop'}
                 </button>
               </div>
             </div>
@@ -356,7 +389,7 @@ export function App() {
                 {n}
               </p>
             ))}
-            {view === 'office' ? <Office desks={desks} /> : <Lanes plan={plan} activity={activity} />}
+            {view === 'office' ? <Office desks={desks} plan={plan} /> : <Lanes plan={plan} activity={activity} />}
             {gate && (
               <div className="gate" role="dialog" aria-label="Merge before the next wave">
                 <p>

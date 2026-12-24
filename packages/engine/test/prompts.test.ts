@@ -39,6 +39,7 @@ describe('prompts', () => {
     expect(b).toMatch(/Any other command, also inside a pipe, is refused/);
     expect(b).toMatch(/don't try git, rm/);
     expect(b).toMatch(/HANDOFF\.md/);
+    expect(b).toMatch(/JOB_STEPS\.md/);
   });
 
   it('review prompt carries the diff, the check result and the exact verdict format', () => {
