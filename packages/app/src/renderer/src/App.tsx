@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
-import type { Plan, EngineEvent, Owner, Subtask, AgentCheck } from '@orchestrator/engine';
+import type { Plan, EngineEvent, Owner, Subtask, AgentCheck, ChatTurn } from '@orchestrator/engine';
 import type { RepoInfo } from '../../preload/index';
 import { Lanes } from './Lanes';
 import { MergeScreen } from './MergeScreen';
@@ -8,7 +8,7 @@ import { Office } from './Office';
 import { Setup } from './Setup';
 import { Working } from './Working';
 import { Sidebar } from './Sidebar';
-import { Home, loadChoices, type AgentChoices } from './Home';
+import { Home, Chat, loadChoices, type AgentChoices } from './Home';
 import { deskReducer, emptyDesks } from './desks';
 
 type Stage = 'start' | 'planning' | 'plan' | 'running' | 'merge' | 'done';
@@ -37,6 +37,12 @@ export function App() {
   const [view, setView] = useState<'board' | 'office'>(() => (localStorage.getItem('view') === 'office' ? 'office' : 'board'));
   const [agents, setAgents] = useState<AgentChoices>(loadChoices);
   const pickAgents = (a: AgentChoices) => (setAgents(a), localStorage.setItem('agents', JSON.stringify(a)));
+  const [chat, setChat] = useState<ChatTurn[]>([]);
+  const [planner, setPlannerState] = useState<Owner>(() => (localStorage.getItem('planner') === 'agy' ? 'agy' : 'claude'));
+  const setPlanner = (o: Owner) => (setPlannerState(o), localStorage.setItem('planner', o));
+  const [edit, setEdit] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [editNote, setEditNote] = useState<ChatTurn | null>(null);
   const pickView = (v: 'board' | 'office') => (setView(v), localStorage.setItem('view', v));
 
   useEffect(() => {
@@ -86,15 +92,47 @@ export function App() {
       setRepo(t.value);
       dir = t.value.repo;
     }
-    const r = await api.makePlan(dir, goal.trim(), agents);
+    const message = goal.trim();
+    const r = await api.askPlanner(dir, message, { agents, planner, history: chat });
     relist();
-    if (r.ok) {
-      setPlan(r.value);
+    if (r.ok && 'reply' in r.value) {
+      // Not a coding goal: answer it and stay here, ready for the next message.
+      setChat([...chat, { who: 'you', text: message }, { who: r.value.by, text: r.value.reply }]);
+      setGoal('');
+      setStage('start');
+    } else if (r.ok) {
+      if (!('plan' in r.value)) return;
+      setPlan(r.value.plan);
+      setEditNote(null);
       setStage('plan');
     } else {
       setError(r.error);
       setStage('start');
     }
+  }
+
+  // Ask the planner to change the plan on screen. Main changes the plan it holds; a plain answer shows under the box.
+  async function askEdit() {
+    const message = edit.trim();
+    if (!repo || !message || editing) return;
+    setEditing(true);
+    setError('');
+    const r = await api.askPlanner(repo.repo, message, { agents, planner, history: chat, edit: true });
+    setEditing(false);
+    if (!r.ok) return setError(r.error);
+    setEdit('');
+    if ('reply' in r.value) setEditNote({ who: r.value.by, text: r.value.reply });
+    else {
+      setPlan(r.value.plan);
+      setEditNote(null);
+    }
+  }
+
+  async function move(id: string, owner: Owner) {
+    if (!repo) return;
+    const r = await api.moveJob(repo.repo, id, owner);
+    if (r.ok) setPlan({ ...r.value });
+    else setError(r.error);
   }
 
   async function start(resume = false) {
@@ -123,6 +161,8 @@ export function App() {
     setStage('start');
     setPlan(null);
     setGoal('');
+    setChat([]);
+    setEditNote(null);
     setActivity({});
     setNotices([]);
     setMerged([]);
@@ -135,6 +175,8 @@ export function App() {
   function clear() {
     setStage('start');
     setPlan(null);
+    setChat([]);
+    setEditNote(null);
     setActivity({});
     setNotices([]);
     setMerged([]);
@@ -214,6 +256,9 @@ export function App() {
               onNoFolder={() => (setRepo(null), setTaskMode(true), setRepoError(''))}
               choices={agents}
               setChoices={pickAgents}
+              chat={chat}
+              planner={planner}
+              setPlanner={setPlanner}
             >
               {checks && stage === 'start' && <Setup checks={checks} onRecheck={recheck} />}
             </Home>
@@ -237,7 +282,29 @@ export function App() {
                 </button>
               </div>
             </div>
-            <Lanes plan={plan} activity={{}} live={false} />
+            <Lanes plan={plan} activity={{}} live={false} onMove={move} />
+            <div className="plan-chat">
+              {editNote && <Chat turns={[editNote]} />}
+              <div className="row">
+                <textarea
+                  aria-label="Change the plan"
+                  rows={1}
+                  value={edit}
+                  placeholder="Ask for a change, like “merge t2 into t1” or “give the tests to Claude”"
+                  onChange={(e) => setEdit(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && (e.preventDefault(), askEdit())}
+                  disabled={editing}
+                />
+                {editing ? (
+                  <Working kind="planning" />
+                ) : (
+                  <button onClick={askEdit} disabled={!edit.trim()}>
+                    Change plan
+                  </button>
+                )}
+              </div>
+              <p className="faint">Or drag a card to the other side to switch who does it.</p>
+            </div>
           </main>
         )}
 
