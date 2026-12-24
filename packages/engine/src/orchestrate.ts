@@ -4,7 +4,7 @@ import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
 import { runShell } from './proc.js';
 import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf, tracksStateDir } from './git.js';
-import { nextWave, renderPlanMd, validatePlan, type Owner, type Plan, type Subtask } from './plan.js';
+import { AGENT_NAMES, nextWave, renderPlanMd, validatePlan, type Owner, type Plan, type Subtask } from './plan.js';
 import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief, type ChatTurn } from './prompts.js';
 import type { AgentResult, AgentSettings } from './types.js';
 import { noteGoal } from './projects.js';
@@ -83,27 +83,28 @@ export type PlanOrReply = { plan: Plan } | { reply: string; by: Owner };
 
 /**
  * Gate 1 input: ask the chosen planner (read-only) for a plan, or a plain answer when the message isn't a coding goal.
- * With `current`, the planner changes that plan as asked. A plan is checked and saved; nothing starts.
+ * With `only`, that agent plans, does and reviews everything. With `current`, the planner changes that plan as asked, and the plan keeps its agents. A plan is checked and saved; nothing starts.
  */
 export async function planOrReply(
   dir: string,
   message: string,
-  opts: EngineOptions & { planner?: Owner; history?: ChatTurn[]; current?: Plan } = {},
+  opts: EngineOptions & { planner?: Owner; only?: Owner; history?: ChatTurn[]; current?: Plan } = {},
 ): Promise<PlanOrReply> {
   const { repo, base, baseSha } = await preflight(dir);
   const state = stateFiles(repo);
-  const by: Owner = opts.planner ?? 'claude';
-  const prompt = planPrompt(message, { history: opts.history, current: opts.current });
+  const only = opts.current ? opts.current.only : opts.only;
+  const by: Owner = only ?? opts.planner ?? 'claude';
+  const prompt = planPrompt(message, { history: opts.history, current: opts.current, only });
   const run = { id: 'plan', worktree: repo, prompt, stateDir: state, kind: 'plan' as const };
   const r =
     by === 'agy'
       ? await runAgy({ ...run, bin: opts.agyBin, settings: opts.agents?.agy })
       : await runClaude({ ...run, bin: opts.claudeBin, settings: opts.agents?.claude });
-  const name = by === 'agy' ? 'Antigravity' : 'Claude';
+  const name = AGENT_NAMES[by];
   if (r.outcome !== 'done') throw new Error(r.outcome === 'cap' ? `${name} has hit its usage limit, so it cannot plan right now.` : `Planning failed: ${r.response || r.rawErr.trim() || 'no answer'}`);
   const raw = extractJson(r.response) as { reply?: unknown };
   if (raw && typeof raw.reply === 'string' && raw.reply.trim()) return { reply: raw.reply.trim(), by };
-  const { plan, errors } = validatePlan(raw, { base, baseSha });
+  const { plan, errors } = validatePlan(raw, { base, baseSha, only });
   if (!plan) throw new Error(`The plan has problems:\n- ${errors.join('\n- ')}`);
   plan.goal = opts.current?.goal ?? message;
   plan.run = opts.current ? opts.current.run : newRun(repo);
@@ -113,7 +114,7 @@ export async function planOrReply(
 }
 
 /** Plan a goal. Throws with the planner's answer if it replied instead of planning. */
-export async function makePlan(dir: string, goal: string, opts: EngineOptions & { planner?: Owner } = {}): Promise<Plan> {
+export async function makePlan(dir: string, goal: string, opts: EngineOptions & { planner?: Owner; only?: Owner } = {}): Promise<Plan> {
   const r = await planOrReply(dir, goal, opts);
   if ('reply' in r) throw new Error(`No plan made. The planner replied: ${r.reply}`);
   return r.plan;
@@ -124,6 +125,7 @@ export function moveJob(repo: string, plan: Plan, id: string, owner: Owner): Pla
   const job = plan.subtasks.find((s) => s.id === id);
   if (!job) throw new Error(`No job ${id} in this plan.`);
   if (job.status !== 'planned') throw new Error(`Job ${id} has already started.`);
+  if (plan.only && owner !== plan.only) throw new Error(`This plan uses ${AGENT_NAMES[plan.only]} only.`);
   job.owner = owner;
   savePlan(repo, plan);
   return plan;
@@ -152,7 +154,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
         : await runClaude({ id, worktree, prompt, stateDir: state, kind, allowCommand, bin: opts.claudeBin, settings: opts.agents?.claude });
     if (r.outcome === 'cap' && !capped[agent]) {
       capped[agent] = true;
-      emit({ type: 'held', agent, reason: `${agent} hit its usage limit. Its jobs that haven't started are on hold; the other side keeps going.` });
+      emit({ type: 'held', agent, reason: `${agent} hit its usage limit. Its jobs that haven't started are on hold${plan.only ? '' : '; the other side keeps going'}.` });
     }
     return r;
   };
@@ -173,7 +175,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
 
   const review = async (s: Subtask, wt: string, check: string, handoff: string) => {
     const other: Owner = s.owner === 'claude' ? 'agy' : 'claude';
-    const reviewer: Owner = capped[other] ? s.owner : other;
+    const reviewer: Owner = plan.only ?? (capped[other] ? s.owner : other);
     const prompt = reviewPrompt(s, { diff: await diffAgainst(repo, plan.base, jobRef(plan, s.id)), checkResult: check, handoff });
     writeFileSync(join(files, 'reviews', `${s.id}.prompt.md`), prompt);
     emit({ type: 'agent-start', id: s.id, agent: reviewer, kind: 'review' });
