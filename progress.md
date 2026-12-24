@@ -20,3 +20,7 @@
 ## 2026-12-24
 - Logo chosen: Handoff, a C in two pieces. It replaces the two dots in the header and greeting (`Mark.tsx`) and is the Mac app icon (`packages/app/assets/icon.png`, source `icon.svg`). `npm run launch` shows it in the Dock too.
 - Reopen past runs (issue #13): every run now has its own folder, `orchestrator/history/<run>/` (plan, briefs, handoffs, reviews), and its own branches, `orch/<run>/<id>`. Clicking a past goal in the sidebar shows that run: the plan to approve if it never started, otherwise the board, reviews and what can still be merged or resumed. "Plan again" fills the goal in for a new plan. Goals from before this change have no saved run, so they still just fill in the goal box.
+
+## 2026-12-24 (first run of Cadre on its own repo)
+- Goal: `docs/redesign/goal.md`. The audit was written and merged; the journeys job failed on a refused `sort`, which left the proposal job on hold.
+- Fixed: agy may use sort, uniq, cut and tr; deleting forms of find are denied; "Run unfinished jobs again" (and `orchestrator resume`) retries failed jobs as well as held ones; a review that didn't finish says so and starts no empty fix round.

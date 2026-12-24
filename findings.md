@@ -30,3 +30,5 @@
 - A saved plan holds done-checks, which run as shell commands. `openRun` refuses saved runs when `orchestrator/` is tracked by git, so a cloned repo can't bring its own "approved" plan.
 - `mergeApproved` merges into the branch that is checked out, so it now stops if that isn't the branch the run started from.
 - The app checks a chosen folder asynchronously. A goal sent before that finished ran as a task in a new folder. Sending now waits for the check.
+- agy headless (1.6.4, checked on the Mac 2026-12-24): each program in a pipe needs its own allow rule. `find … | sort` with only `find` allowed is auto-denied, and that ends the run with status SUCCESS and an empty answer. With `sort` allowed it runs. A command that matches a deny rule is refused, but agy carries on and still answers. Deny rules win over allow rules, and `command(regex:find .* -delete)` and the `-exec` form are refused by them. Not tested: quoted spellings like `find . "-delete"`.
+- Job briefs carry only the job's title, files and done-check, never the user's full goal. For a long goal, commit it as a file and have the job titles name that file.
