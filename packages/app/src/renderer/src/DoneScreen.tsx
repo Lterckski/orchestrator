@@ -1,0 +1,71 @@
+import { useEffect, useState } from 'react';
+import type { Plan } from '@orchestrator/engine';
+import { minutes, plural } from './jobs';
+import { lineCounts } from './useJob';
+
+export function DoneScreen({ repo, plan, isTask, onNew, onPlanAgain }: { repo: string; plan: Plan; isTask: boolean; onNew: () => void; onPlanAgain: () => void }) {
+  const api = window.orchestrator;
+  const jobs = plan.subtasks.filter((s) => s.status === 'merged');
+  const [sum, setSum] = useState('');
+  const [push, setPush] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const run = plan.run ?? '';
+  useEffect(() => {
+    let live = true;
+    Promise.all(jobs.map((s) => api.readJob(repo, run, s.id))).then((all) => {
+      const files = all.flatMap((w) => w.files);
+      const { add, del } = lineCounts(files);
+      if (live) setSum(`${plural(new Set(files.map((f) => f.path)).size, 'file')}, +${add} −${del} lines${plan.tookMs ? ` in ${minutes(plan.tookMs)}` : ''}`);
+    });
+    api.pushCommand(repo, run).then((r) => live && r.ok && setPush(r.value));
+    return () => {
+      live = false;
+    };
+  }, [repo, run, jobs.length]);
+
+  return (
+    <div className="scroll done">
+      <div>
+        <h2 className="serif" data-testid="done">
+          {isTask ? `Saved ${plural(jobs.length, 'job')} to your task folder` : `Merged ${plural(jobs.length, 'job')} into ${plan.base}`}
+        </h2>
+        <p className="faint num sum">{sum}</p>
+        <ul>
+          {jobs.map((s) => (
+            <li key={s.id}>
+              <span className="pass" aria-hidden>
+                ✓
+              </span>
+              {s.title}
+            </li>
+          ))}
+        </ul>
+        {push ? (
+          <>
+            <p>Nothing was pushed. When you're ready, paste this in Terminal:</p>
+            <div className="cmd">
+              <code>{push}</code>
+              <button className="small" onClick={() => navigator.clipboard.writeText(push).then(() => setCopied(true))}>
+                {copied ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <p data-testid="done-where">
+            Your files are in <code>{repo}</code>
+          </p>
+        )}
+        <div className="actions">
+          <button className="primary" onClick={onNew}>
+            New goal
+          </button>
+          <button onClick={() => api.showFolder(repo)}>Show in Finder</button>
+          <button onClick={() => api.openTerminal(repo)}>Open in Terminal</button>
+          <button className="quiet" onClick={onPlanAgain} title="Opens the start screen with this goal filled in">
+            Plan again
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

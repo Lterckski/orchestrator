@@ -1,51 +1,57 @@
-import { useEffect, useMemo, useReducer, useState } from 'react';
-import type { Plan, EngineEvent, Owner, Subtask, AgentCheck, ChatTurn } from '@orchestrator/engine';
-import type { GoalNote, RepoInfo } from '../../preload/index';
-import { Lanes } from './Lanes';
-import { MergeScreen } from './MergeScreen';
-import { Mark } from './Mark';
-import { Meters } from './Meters';
-import { Office } from './Office';
+import { useEffect, useReducer, useRef, useState } from 'react';
+import type { AgentCheck, ChatTurn, Owner } from '@orchestrator/engine';
+import type { JobEdit, SideGoal } from '../../preload/index';
+import { nameOf } from './agents';
+import { DoneScreen } from './DoneScreen';
+import { Home, StopPlanning, loadChoices, type AgentChoices } from './Home';
+import { finished } from './jobs';
+import { Meters, useUsage } from './Meters';
+import { emptyDraft, newPage, pageFrom, pagesReducer, type Draft, type Page, type View } from './pages';
+import { PlanScreen, type PlanActions } from './PlanScreen';
+import { ReviewScreen } from './ReviewScreen';
+import { RunScreen, type BoardView } from './RunScreen';
 import { Setup } from './Setup';
+import { SideIcon, Sidebar } from './Sidebar';
+import { Ask, Segments } from './Ui';
 import { Working } from './Working';
-import { Sidebar } from './Sidebar';
-import { Home, Chat, StopPlanning, loadChoices, type AgentChoices } from './Home';
-import { deskReducer, emptyDesks } from './desks';
 
-type Stage = 'start' | 'planning' | 'plan' | 'running' | 'merge' | 'done';
+const VIEWS: { value: View; label: string }[] = [
+  { value: 'plan', label: 'Plan' },
+  { value: 'run', label: 'Run' },
+  { value: 'review', label: 'Review' },
+  { value: 'done', label: 'Done' },
+];
+let planned = 0;
 
 export function App() {
   const api = window.orchestrator;
-  const [repo, setRepo] = useState<RepoInfo | null>(null);
+  // Every goal is a page that keeps going while another one is on screen. No current page means the start screen.
+  const [pages, dispatch] = useReducer(pagesReducer, {});
+  const [current, setCurrentState] = useState<string | null>(null);
+  const at = useRef<string | null>(null); // the same, for code that waited for an agent
+  const setCurrent = (key: string | null) => ((at.current = key), setCurrentState(key));
+  const page = current ? pages[current] : undefined;
+  const [picked, setPicked] = useState<string | null>(null);
+
+  const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [repoError, setRepoError] = useState('');
   // While a folder is being checked, no goal can be sent: it would run as a task in a new folder instead.
   const [checking, setChecking] = useState(false);
-  const checkRepo = async (dir: string) => {
-    setChecking(true);
-    return api.checkRepo(dir).finally(() => setChecking(false));
-  };
-  const [goal, setGoal] = useState('');
-  const [taskMode, setTaskMode] = useState(false);
-  const [stage, setStage] = useState<Stage>('start');
-  const [plan, setPlan] = useState<Plan | null>(null);
-  /** The plan on screen was reopened from the sidebar. */
-  const [past, setPast] = useState(false);
-  const [error, setError] = useState('');
-  const [activity, setActivity] = useState<Record<string, string>>({});
-  const [notices, setNotices] = useState<string[]>([]);
-  const [gate, setGate] = useState<{ id: number; ids: string[] } | null>(null);
-  const [merged, setMerged] = useState<string[]>([]);
+
   const [checks, setChecks] = useState<AgentCheck[] | null>(null);
   const recheck = () => api.checkAgents().then(setChecks);
   useEffect(() => {
     recheck();
   }, []);
   const [listed, relist] = useReducer((n: number) => n + 1, 0);
-  const [desks, deskEvent] = useReducer(deskReducer, undefined, emptyDesks);
-  const [view, setView] = useState<'board' | 'office'>(() => (localStorage.getItem('view') === 'office' ? 'office' : 'board'));
+  const { usage, read: readUsage } = useUsage(page?.repo ?? draft.repo?.repo ?? null);
+
+  const [boardView, setBoardViewState] = useState<BoardView>(() => (localStorage.getItem('view') === 'office' ? 'office' : 'board'));
+  const setBoardView = (v: BoardView) => (setBoardViewState(v), localStorage.setItem('view', v));
+  const [side, setSideState] = useState(() => localStorage.getItem('sidebar') !== 'hidden');
+  const setSide = (on: boolean) => (setSideState(on), localStorage.setItem('sidebar', on ? 'shown' : 'hidden'));
   const [agents, setAgents] = useState<AgentChoices>(loadChoices);
   const pickAgents = (a: AgentChoices) => (setAgents(a), localStorage.setItem('agents', JSON.stringify(a)));
-  const [chat, setChat] = useState<ChatTurn[]>([]);
   const [planner, setPlannerState] = useState<Owner>(() => (localStorage.getItem('planner') === 'agy' ? 'agy' : 'claude'));
   const setPlanner = (o: Owner) => (setPlannerState(o), localStorage.setItem('planner', o));
   /** One agent for everything, or null for both side by side. A plan already made keeps its own (plan.only). */
@@ -57,407 +63,383 @@ export function App() {
   // An agent that won't be used doesn't have to be installed.
   const needed = checks?.filter((c) => !only || c.agent === only);
   const agentsReady = !!needed && needed.every((c) => c.ok);
-  const [edit, setEdit] = useState('');
-  const [editing, setEditing] = useState(false);
-  const [stopping, setStopping] = useState(false);
-  const [editNote, setEditNote] = useState<ChatTurn | null>(null);
-  const pickView = (v: 'board' | 'office') => (setView(v), localStorage.setItem('view', v));
+  const [question, setQuestion] = useState<'stop' | 'discard' | null>(null);
 
   useEffect(() => {
     const offs = [
-      api.onPlan((p) => setPlan(p)),
-      api.onGate((g) => setGate(g)),
-      api.onEvent((e: EngineEvent) => {
-        deskEvent(e);
-        if (e.type === 'held') setNotices((n) => [...n, e.reason]);
-        if (e.type === 'agent-start')
-          setActivity((a) => ({ ...a, [e.id]: `${e.agent} ${e.kind === 'task' ? 'working' : e.kind === 'fix' ? 'fixing review points' : 'reviewing'}` }));
-        if (e.type === 'agent-end') setActivity((a) => ({ ...a, [e.id]: `${e.agent} ${e.kind} ${e.outcome}${e.verdict ? ` · ${e.verdict}` : ''}` }));
-      }),
+      api.onPlan(({ key, plan }) => (dispatch({ type: 'set', key, to: { plan } }), relist())),
+      api.onGate(({ key, gate }) => (dispatch({ type: 'set', key, to: { gate } }), relist())),
+      api.onEnd(({ key, plan }) => (dispatch({ type: 'end', key, plan }), relist())),
+      api.onEvent(({ key, event }) => dispatch({ type: 'event', key, event })),
     ];
     return () => offs.forEach((off) => off());
   }, [api]);
 
-  async function choose() {
-    const dir = await api.chooseRepo();
-    if (!dir) return;
-    const r = await checkRepo(dir);
-    if (r.ok) {
-      setRepo(r.value);
-      setRepoError('');
-      setTaskMode(false);
-      relist();
-    } else {
-      setRepo(null);
+  // Someone who signed in from Terminal shouldn't have to press anything when they come back.
+  useEffect(() => {
+    if (agentsReady || !checks) return;
+    window.addEventListener('focus', recheck);
+    return () => window.removeEventListener('focus', recheck);
+  }, [agentsReady, checks]);
+
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || document.querySelector('dialog[open]')) return;
+      if (e.key === 'n') startNew();
+      else if (e.key === '\\') setSide(!side);
+      else if (e.key === '1' || e.key === '2') setBoardView(e.key === '1' ? 'board' : 'office');
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', keys);
+    return () => window.removeEventListener('keydown', keys);
+  });
+
+  // ---- The start screen
+
+  const show = (key: string, view?: View) => {
+    if (view) dispatch({ type: 'set', key, to: { view } });
+    setPicked(null);
+    setQuestion(null);
+    setCurrent(key);
+  };
+  function toStart(d: Draft) {
+    setDraft(d);
+    setRepoError('');
+    setQuestion(null);
+    setCurrent(null);
+  }
+  /** A new goal stays in the project you were in. */
+  function startNew() {
+    const keep = page && !page.isTask && page.repo ? { repo: page.repo, base: page.base, baseSha: '' } : !page && !draft.isTask ? draft.repo : null;
+    toStart({ ...emptyDraft, repo: keep });
+  }
+
+  async function useFolder(dir: string, d: Draft) {
+    toStart(d);
+    setChecking(true);
+    const r = await api.checkRepo(dir).finally(() => setChecking(false));
+    if (r.ok) setDraft((x) => ({ ...x, repo: r.value, isTask: d.isTask }));
+    else {
+      setDraft((x) => ({ ...x, repo: null }));
       setRepoError(r.error);
     }
+    relist();
   }
 
-  async function makePlan() {
-    if (!goal.trim() || !agentsReady || checking) return;
-    setStage('planning');
-    setError('');
-    let dir = repo?.repo;
-    if (!dir) {
-      // No folder picked: the goal runs as a task in a new folder.
-      setTaskMode(true);
-      const t = await api.newTask(goal.trim());
-      if (!t.ok) {
-        setError(t.error);
-        setStage('start');
-        return;
-      }
-      setRepo(t.value);
-      dir = t.value.repo;
-    }
+  async function plan() {
+    const { goal, repo, isTask, chat } = draft;
     const message = goal.trim();
-    const r = await api.askPlanner(dir, message, { agents, planner, only: only ?? undefined, history: chat });
+    if (!message || !agentsReady || checking) return;
+    if (repo && Object.values(pages).some((p) => p.stage === 'planning' && !p.draft && p.repo === repo.repo)) return setDraft({ ...draft, error: 'Another goal is being planned in this project. Send this one when that plan is ready.' });
+    const key = `planning ${++planned}`;
+    dispatch({ type: 'put', page: newPage({ key, repo: repo?.repo ?? null, base: repo?.base ?? '', isTask: isTask || !repo, goal: message, planner: only ?? planner }) });
+    show(key);
+    setDraft(emptyDraft);
+
+    /** No plan came out of it: the goal goes back in the box, now or when the user opens it again. */
+    const back = (d: Draft) => {
+      if (at.current !== key) return dispatch({ type: 'set', key, to: { draft: d } });
+      dispatch({ type: 'drop', key });
+      toStart(d);
+    };
+    const was: Draft = { goal: message, repo, isTask, chat, error: '' };
+    let where = repo;
+    if (!where) {
+      // No folder picked: the goal runs as a task in a new folder.
+      const t = await api.newTask(message);
+      if (!t.ok) return back({ ...was, error: t.error });
+      where = t.value;
+      dispatch({ type: 'set', key, to: { repo: where.repo, base: where.base } });
+    }
+    was.repo = where;
+    was.isTask = isTask || !repo;
+    const r = await api.askPlanner(where.repo, message, { agents, planner, only: only ?? undefined, history: chat });
     relist();
-    if (r.ok && !r.value) {
-      setStage('start'); // stopped: the goal is still in the box
-    } else if (r.ok && r.value && 'reply' in r.value) {
-      // Not a coding goal: answer it and stay here, ready for the next message.
-      setChat([...chat, { who: 'you', text: message }, { who: r.value.by, text: r.value.reply }]);
-      setGoal('');
-      setStage('start');
-    } else if (r.ok) {
-      if (!r.value || !('plan' in r.value)) return;
-      setPlan(r.value.plan);
-      setEditNote(null);
-      setStage('plan');
-    } else {
-      setError(r.error);
-      setStage('start');
+    if (!r.ok) return back({ ...was, error: r.error });
+    if (!r.value) return back(was); // stopped
+    if ('reply' in r.value) return back({ ...was, goal: '', chat: [...chat, { who: 'you', text: message }, { who: r.value.by, text: r.value.reply }] });
+    const p = r.value.plan;
+    const next = pageFrom({ key: `${where.repo}\n${p.run}`, repo: where.repo, plan: p, live: false, gate: null }, was.isTask);
+    dispatch({ type: 'put', page: { ...next, planner: only ?? planner } });
+    dispatch({ type: 'drop', key });
+    if (at.current === key) show(next.key);
+  }
+
+  // ---- Opening something from the sidebar
+
+  async function openRun(path: string, isTask: boolean, goal: SideGoal) {
+    if (!goal.run) return useFolder(path, { ...emptyDraft, goal: goal.goal, isTask });
+    const known = Object.values(pages).find((p) => p.plan?.run === goal.run && p.repo?.split('/').pop() === path.split('/').pop());
+    if (known && known.stage === 'running') return show(known.key, known.gate ? 'run' : undefined);
+    const r = await api.openRun(path, goal.run);
+    if (!r.ok) return toStart({ ...emptyDraft, error: r.error });
+    dispatch({ type: 'put', page: { ...pageFrom(r.value, isTask), planner: known?.planner ?? r.value.plan.only ?? 'claude' } });
+    show(r.value.key);
+  }
+
+  function openPage(key: string) {
+    const p = pages[key];
+    if (!p?.draft) return show(key);
+    dispatch({ type: 'drop', key });
+    toStart(p.draft);
+  }
+
+  // ---- What can be done with the run on screen
+
+  /** Start the plan, or some of its jobs again. The page follows along by its events. */
+  async function go(p: Page, ids?: string[], owner?: Owner) {
+    if (!p.repo || !p.plan?.run) return;
+    dispatch({ type: 'start', key: p.key });
+    // Someone asking for one more fix keeps reading the review. Anything else is a run to watch.
+    const fix = ids?.length === 1 && p.plan.subtasks.find((s) => s.id === ids[0])?.status === 'reviewed';
+    if (!fix) dispatch({ type: 'set', key: p.key, to: { view: 'run' } });
+    const r = await (ids ? api.runAgain(p.repo, p.plan.run, ids, owner ?? null, agents) : api.startRun(p.repo, p.plan.run, agents));
+    dispatch({ type: 'end', key: p.key, plan: r.ok ? r.value : undefined, error: r.ok ? '' : r.error });
+    relist();
+  }
+
+  /** Give held jobs to the other agent: into the run that is going, or as a new round. */
+  async function give(p: Page, ids: string[], owner: Owner) {
+    if (p.stage !== 'running') return go(p, ids, owner);
+    for (const id of ids) {
+      const r = await api.handOver(p.repo!, p.plan!.run!, id, owner);
+      dispatch({ type: 'set', key: p.key, to: r.ok ? { plan: r.value } : { error: r.error } });
     }
   }
 
-  // Ask the planner to change the plan on screen. Main changes the plan it holds; a plain answer shows under the box.
-  async function askEdit() {
-    const message = edit.trim();
-    if (!repo || !message || editing) return;
-    setEditing(true);
-    setError('');
-    const r = await api.askPlanner(repo.repo, message, { agents, planner, history: chat, edit: true });
-    setEditing(false);
-    if (!r.ok) return setError(r.error);
-    if (!r.value) return; // stopped
-    setEdit('');
-    if ('reply' in r.value) setEditNote({ who: r.value.by, text: r.value.reply });
+  async function merge(p: Page, ids: string[]) {
+    const r = await api.merge(p.repo!, p.plan!.run!, ids);
+    if (r.ok) dispatch({ type: 'set', key: p.key, to: { plan: r.value, error: '', notes: [], view: 'done' } });
     else {
-      setPlan(r.value.plan);
-      setEditNote(null);
+      // Jobs before a conflict are merged already, so show the run as it is now.
+      const now = await api.openRun(p.repo!, p.plan!.run!);
+      dispatch({ type: 'set', key: p.key, to: { error: r.error, ...(now.ok && { plan: now.value.plan }) } });
     }
-  }
-
-  async function move(id: string, owner: Owner) {
-    if (!repo) return;
-    const r = await api.moveJob(repo.repo, id, owner);
-    if (r.ok) setPlan({ ...r.value });
-    else setError(r.error);
-  }
-
-  async function start(resume = false) {
-    if (!repo || !plan) return;
-    setStage('running');
-    setStopping(false);
-    setPast(false);
-    setError('');
-    deskEvent('reset');
-    if (resume) setNotices([]);
-    const r = await (resume ? api.resumeRun : api.startRun)(repo.repo, agents);
-    if (r.ok) setPlan(r.value);
-    else setError(r.error);
-    setStage('merge');
-  }
-
-  function stopRun() {
-    if (!repo) return;
-    setStopping(true);
-    setGate(null);
-    api.stop(repo.repo);
-  }
-
-  async function merge(ids: string[]) {
-    if (!repo || !plan) return;
-    setError('');
-    if (ids.length) {
-      const r = await api.merge(repo.repo, ids);
-      if (!r.ok) return setError(r.error);
-      setPlan(r.value);
-    }
-    setMerged(ids);
-    setStage('done');
-  }
-
-  function reset() {
-    setStage('start');
-    setPlan(null);
-    setGoal('');
-    setChat([]);
-    setEditNote(null);
-    setActivity({});
-    setNotices([]);
-    setMerged([]);
-    setError('');
-    if (taskMode)
-      setRepo(null); // each task gets its own folder
-    else if (repo) api.checkRepo(repo.repo).then((r) => r.ok && setRepo(r.value));
-  }
-
-  function clear() {
-    setStage('start');
-    setPast(false);
-    setPlan(null);
-    setChat([]);
-    setEditNote(null);
-    setActivity({});
-    setNotices([]);
-    setMerged([]);
-    setError('');
-    setRepoError('');
-  }
-
-  function startNew() {
-    clear();
-    setGoal('');
-    setRepo(null);
-    setTaskMode(false);
-  }
-
-  /** Sidebar click: show that run as it was, or open the project (with the goal filled in, for a goal with no saved run). */
-  async function openPast(path: string, isTask: boolean, note?: GoalNote) {
-    if (!note?.run) return open(path, isTask, note?.goal);
-    const r = await api.openRun(path, note.run);
-    clear();
-    if (!r.ok) return setError(r.error);
-    setRepo({ repo: path, base: r.value.base, baseSha: r.value.baseSha });
-    setTaskMode(isTask);
-    setGoal('');
-    setPlan(r.value);
-    const started = r.value.subtasks.some((s) => s.status !== 'planned');
-    setPast(started);
-    setStage(started ? 'merge' : 'plan');
     relist();
   }
 
-  async function open(path: string, isTask: boolean, pastGoal?: string) {
-    const r = await checkRepo(path);
-    clear();
-    if (!r.ok) return setError(r.error);
-    setRepo(r.value);
-    setTaskMode(isTask);
-    setGoal(pastGoal ?? '');
-    relist();
+  function stop(p: Page) {
+    if (!p.repo) return;
+    dispatch({ type: 'set', key: p.key, to: { stopping: true, gate: null } });
+    api.stop(p.repo, p.plan?.run);
   }
 
-  const counts = useMemo(() => {
-    const c: Record<Owner, number> = { claude: 0, agy: 0 };
-    plan?.subtasks.forEach((s: Subtask) => c[s.owner]++);
-    return c;
-  }, [plan]);
+  const planActions = (p: Page): PlanActions => {
+    const [repo, run] = [p.repo!, p.plan!.run!];
+    /** Show the changed plan, or hand back what went wrong. Null means the user said no. */
+    const keep = (r: { ok: true; value: Page['plan'] } | { ok: false; error: string }) => {
+      if (!r.ok) return r.error;
+      if (!r.value) return 'The job was not changed.';
+      dispatch({ type: 'set', key: p.key, to: { plan: { ...r.value }, error: '' } });
+    };
+    return {
+      approve: () => go(p),
+      discard: () => setQuestion('discard'),
+      move: async (id, owner) => {
+        const error = keep(await api.moveJob(repo, run, id, owner));
+        if (error) dispatch({ type: 'set', key: p.key, to: { error } });
+      },
+      edit: async (id: string, job: JobEdit) => keep(await api.editJob(repo, run, id, job)),
+      add: async (wave, job, owner) => keep(await api.addJob(repo, run, wave, job, owner)),
+      remove: async (id) => keep(await api.removeJob(repo, run, id)),
+      ask: async (message, history) => {
+        const r = await api.askPlanner(repo, message, { agents, planner: p.planner, history, edit: run });
+        if (!r.ok) return r;
+        if (!r.value) return { ok: true, value: null };
+        const by = p.plan!.only ?? p.planner;
+        if ('reply' in r.value) return { ok: true, value: { who: r.value.by, text: r.value.reply } };
+        dispatch({ type: 'set', key: p.key, to: { plan: r.value.plan } });
+        return { ok: true, value: { who: by, text: 'I changed the plan.' } satisfies ChatTurn };
+      },
+      stopAsking: () => api.stop(repo),
+    };
+  };
 
-  const busy = stage === 'planning' || stage === 'running';
+  async function discard(p: Page) {
+    setQuestion(null);
+    const r = await api.discardPlan(p.repo!, p.plan!.run!);
+    if (!r.ok) return dispatch({ type: 'set', key: p.key, to: { error: r.error } });
+    dispatch({ type: 'drop', key: p.key });
+    relist();
+    startNew();
+  }
+
+  const planAgain = (p: Page) => useFolder(p.repo!, { ...emptyDraft, goal: p.goal, isTask: p.isTask });
+
+  const run = page?.plan;
+  /** Which stages of the run on screen there is something to see in. */
+  const reached = (v: View) => {
+    if (!page || !run) return v === 'plan';
+    if (v === 'plan') return true;
+    if (page.stage === 'plan') return false;
+    if (v === 'done') return page.stage === 'finished' && run.subtasks.some((s) => s.status === 'merged');
+    return v === 'run' || run.subtasks.some((s) => finished(s)) || page.stage === 'finished';
+  };
+
   return (
     <div className="shell">
-      <Sidebar current={repo?.repo ?? null} refresh={listed} free={!busy} onNew={startNew} onOpen={openPast} />
-      <div className="desk">
-        <header className="bar">
-          <Mark size={20} />
-          <span className="name">Cadre</span>
-          {repo && (
-            <button className="repo" onClick={choose} title="Choose another project" disabled={stage === 'running' || stage === 'planning'}>
-              {repo.repo.split('/').pop()} <span className="faint">· {repo.base}</span>
-            </button>
-          )}
-          <ol className="steps" aria-label="Progress">
-            {(['Goal', 'Plan', 'Run', 'Merge'] as const).map((label, i) => {
-              const at = { start: 0, planning: 0, plan: 1, running: 2, merge: 3, done: 4 }[stage];
-              return (
-                <li key={label} className={i < at ? 'past' : i === at ? 'now' : ''}>
-                  {label}
-                </li>
-              );
-            })}
-          </ol>
-        </header>
-
-        {error && (
-          <p className="alert" role="alert" data-testid="error">
-            {error}
-          </p>
+      {side && (
+        <Sidebar
+          current={{ run: page?.plan?.run, path: page ? undefined : draft.repo?.repo }}
+          currentKey={current}
+          planning={Object.values(pages).filter((p) => p.stage === 'planning')}
+          refresh={listed}
+          onNew={startNew}
+          onOpenPage={openPage}
+          onOpenRun={openRun}
+          onOpenProject={(path, isTask) => useFolder(path, { ...emptyDraft, isTask, goal: page ? '' : draft.goal })}
+          onHide={() => setSide(false)}
+        >
+          <Meters usage={usage} onRead={readUsage} />
+        </Sidebar>
+      )}
+      <main className="main" key={current ?? 'start'}>
+        {!page && !side && (
+          <div className="top-left">
+            <ShowSide onShow={() => setSide(true)} />
+          </div>
         )}
-
-        {(stage === 'start' || stage === 'planning') && (
-          <main className="goal">
-            <Home
-              repo={repo}
-              repoError={repoError}
-              goal={goal}
-              setGoal={setGoal}
-              planning={stage === 'planning'}
-              canPlan={agentsReady && !checking}
-              onPlan={makePlan}
-              onStop={repo ? () => api.stop(repo.repo) : undefined}
-              onChooseFolder={choose}
-              onOpenFolder={(path) => open(path, false, goal)}
-              onNoFolder={() => (setRepo(null), setTaskMode(true), setRepoError(''))}
-              choices={agents}
-              setChoices={pickAgents}
-              chat={chat}
-              planner={planner}
-              setPlanner={setPlanner}
-              only={only}
-              setOnly={setOnly}
-            >
-              {needed && stage === 'start' && <Setup checks={needed} onRecheck={recheck} />}
-            </Home>
-          </main>
-        )}
-
-        {plan && stage === 'plan' && (
-          <main className="stage">
-            <div className="stage-head">
-              <div className="head-text">
-                <p className="eyebrow">The plan</p>
-                <Goal text={plan.goal} />
-                <p className="faint summary">
-                  {plan.only
-                    ? `${plan.subtasks.length} jobs for ${plan.only === 'agy' ? 'Antigravity' : 'Claude'}. It also reviews them, each in a fresh read-only run.`
-                    : `${plan.subtasks.length} jobs: Claude takes ${counts.claude}, Antigravity takes ${counts.agy}. Each side reviews the other's work.`}
-                </p>
-              </div>
-              <div className="actions">
-                <button onClick={reset}>Cancel</button>
-                <button className="primary" onClick={() => start()} disabled={editing}>
-                  Approve and start
-                </button>
-              </div>
-            </div>
-            <Lanes plan={plan} activity={{}} live={false} onMove={plan.only ? undefined : move} />
-            <div className="plan-chat">
-              {editNote && <Chat turns={[editNote]} />}
-              <div className="row">
-                <textarea
-                  aria-label="Change the plan"
-                  rows={1}
-                  value={edit}
-                  placeholder={`Ask for a change, like “merge t2 into t1”${plan.only ? '' : ' or “give the tests to Claude”'}`}
-                  onChange={(e) => setEdit(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && (e.preventDefault(), askEdit())}
-                  disabled={editing}
-                />
-                {editing ? (
-                  <>
-                    <Working kind="planning" />
-                    <StopPlanning onStop={repo ? () => api.stop(repo.repo) : undefined} />
-                  </>
-                ) : (
-                  <button onClick={askEdit} disabled={!edit.trim()}>
-                    Change plan
-                  </button>
+        {!page && (
+          <div className="center">
+            {needed && !agentsReady ? (
+              <Setup checks={needed} onRecheck={recheck} onOnly={setOnly} />
+            ) : (
+              <>
+                {draft.error && (
+                  <p className="alert" role="alert" data-testid="error">
+                    {draft.error}
+                  </p>
                 )}
-              </div>
-              {!plan.only && <p className="faint">Or drag a card to the other side to switch who does it.</p>}
-            </div>
-          </main>
-        )}
-
-        {plan && stage === 'running' && (
-          <main className="stage">
-            <div className="stage-head">
-              <div className="head-text">
-                <p className="eyebrow">{plan.only ? `Running with ${plan.only === 'agy' ? 'Antigravity' : 'Claude'} only` : 'Running side by side'}</p>
-                <Goal text={plan.goal} />
-                <Working kind="running" />
-              </div>
-              <div className="actions">
-                <div className="view-switch" role="group" aria-label="View">
-                  <button aria-pressed={view === 'board'} onClick={() => pickView('board')}>
-                    Board
-                  </button>
-                  <button aria-pressed={view === 'office'} onClick={() => pickView('office')}>
-                    Office
-                  </button>
-                </div>
-                <button onClick={stopRun} disabled={stopping} title="Stops every running job. Finished jobs can still be merged; the rest go on hold.">
-                  {stopping ? 'Stopping…' : 'Stop'}
-                </button>
-              </div>
-            </div>
-            {notices.map((n) => (
-              <p key={n} className="alert warn">
-                {n}
-              </p>
-            ))}
-            {view === 'office' ? <Office desks={desks} plan={plan} /> : <Lanes plan={plan} activity={activity} />}
-            {gate && (
-              <div className="gate" role="dialog" aria-label="Merge before the next wave">
-                <p>
-                  The next jobs build on <b>{gate.ids.join(', ')}</b>. Merge {gate.ids.length > 1 ? 'them' : 'it'} into <code>{plan.base}</code> now so they can
-                  start?
-                </p>
-                <div className="actions">
-                  <button onClick={() => (api.answerGate(gate.id, false), setGate(null))}>Stop here</button>
-                  <button className="primary" onClick={() => (api.answerGate(gate.id, true), setGate(null))}>
-                    Merge and continue
-                  </button>
-                </div>
-              </div>
+                <Home
+                  repo={draft.repo}
+                  repoError={repoError}
+                  checking={checking}
+                  goal={draft.goal}
+                  setGoal={(goal) => setDraft((d) => ({ ...d, goal }))}
+                  canPlan={agentsReady && !checking}
+                  onPlan={plan}
+                  onChooseFolder={async () => {
+                    const dir = await api.chooseRepo();
+                    if (dir) useFolder(dir, { ...draft, isTask: false, error: '' });
+                  }}
+                  onOpenFolder={(path) => useFolder(path, { ...draft, isTask: false, error: '' })}
+                  onNoFolder={() => (setDraft((d) => ({ ...d, repo: null, isTask: true })), setRepoError(''))}
+                  choices={agents}
+                  setChoices={pickAgents}
+                  chat={draft.chat}
+                  planner={planner}
+                  setPlanner={setPlanner}
+                  only={only}
+                  setOnly={setOnly}
+                  usage={usage}
+                />
+              </>
             )}
-          </main>
+          </div>
         )}
 
-        {plan && repo && stage === 'merge' && (
-          <MergeScreen
-            key={plan.run}
-            repo={repo.repo}
-            plan={plan}
-            onMerge={merge}
-            onResume={() => start(true)}
-            past={past ? { title: <Goal text={plan.goal} />, onAgain: () => open(repo.repo, taskMode, plan.goal), onClose: startNew } : undefined}
-          />
-        )}
-
-        {plan && stage === 'done' && (
-          <main className="goal">
-            <section className="intro">
-              <h1 data-testid="done">{merged.length ? `Merged ${merged.join(', ')} into ${plan.base}.` : 'Nothing was merged.'}</h1>
-              {taskMode && repo ? (
-                <p data-testid="done-where">
-                  Your files are in <code>{repo.repo}</code>.{' '}
-                  <button className="link" onClick={() => api.showFolder(repo.repo)}>
-                    Show in Finder
-                  </button>
-                </p>
-              ) : (
-                <p>
-                  {merged.length ? 'Nothing was pushed. Push from your own Terminal when you are happy with it.' : 'The work stays on its orch/ branches. Reopen this run from the sidebar to merge it later.'}
-                </p>
+        {page && (
+          <>
+            <header className="page-head">
+              {!side && <ShowSide onShow={() => setSide(true)} />}
+              <Title text={page.goal} where={page.repo ? `${page.repo.split('/').pop()} · ${page.base}` : 'New task folder'} />
+              <Segments label="Stages" value={page.view} options={VIEWS.map((v) => ({ ...v, off: !reached(v.value) }))} onPick={(view) => dispatch({ type: 'set', key: page.key, to: { view } })} />
+              {page.stage === 'running' && (
+                <button onClick={() => setQuestion('stop')} disabled={page.stopping}>
+                  {page.stopping ? 'Stopping…' : 'Stop'}
+                </button>
               )}
-              <button className="primary" onClick={reset}>
-                New goal
-              </button>
-            </section>
-          </main>
+              {page.stage === 'planning' && <StopPlanning onStop={page.repo ? () => stop(page) : undefined} />}
+            </header>
+            {page.error && (
+              <p className="alert" role="alert" data-testid="error">
+                {page.error}
+              </p>
+            )}
+            {page.stage === 'planning' ? (
+              <div className="scroll planning">
+                <p>{nameOf(page.planner)} is reading the project</p>
+                <Working kind="planning" since={page.since} />
+                <div className="cols" style={{ '--n': 2 } as React.CSSProperties} aria-hidden>
+                  <div className="ghost-card" />
+                  <div className="ghost-card" />
+                  <div className="ghost-card" />
+                </div>
+              </div>
+            ) : (
+              run &&
+              page.repo && (
+                <>
+                  {page.view === 'plan' && <PlanScreen key={page.key} plan={run} usage={usage} act={page.stage === 'plan' ? planActions(page) : null} />}
+                  {page.view === 'run' && (
+                    <RunScreen
+                      page={page}
+                      plan={run}
+                      usage={usage}
+                      view={boardView}
+                      setView={setBoardView}
+                      onGive={(ids, owner) => give(page, ids, owner)}
+                      onGate={(yes) => {
+                        api.answerGate(page.gate!.id, yes);
+                        dispatch({ type: 'set', key: page.key, to: { gate: null } });
+                      }}
+                      onLook={(id) => (setPicked(id), dispatch({ type: 'set', key: page.key, to: { view: 'review' } }))}
+                    />
+                  )}
+                  {page.view === 'review' && (
+                    <ReviewScreen
+                      key={page.key}
+                      page={page}
+                      plan={run}
+                      repo={page.repo}
+                      usage={usage}
+                      picked={picked}
+                      setPicked={setPicked}
+                      onMerge={(ids) => merge(page, ids)}
+                      onAgain={(ids, owner) => go(page, ids, owner)}
+                      onBackToRun={() => dispatch({ type: 'set', key: page.key, to: { view: 'run' } })}
+                      onLater={startNew}
+                      onPlanAgain={() => planAgain(page)}
+                    />
+                  )}
+                  {page.view === 'done' && <DoneScreen repo={page.repo} plan={run} isTask={page.isTask} onNew={startNew} onPlanAgain={() => planAgain(page)} />}
+                </>
+              )
+            )}
+          </>
         )}
-        <Meters repo={repo?.repo ?? null} />
-      </div>
+      </main>
+      {page && question === 'stop' && (
+        <Ask
+          title="Stop the run?"
+          text="Finished jobs stay ready to review. The rest can be started again later."
+          no="Keep going"
+          yes="Stop the run"
+          onNo={() => setQuestion(null)}
+          onYes={() => (setQuestion(null), page.stage === 'running' && stop(page))}
+        />
+      )}
+      {page && question === 'discard' && <Ask title="Discard this plan?" text="Nothing has been built yet, so only the plan goes away." no="Keep it" yes="Discard" onNo={() => setQuestion(null)} onYes={() => discard(page)} />}
     </div>
   );
 }
 
-/** Long goals are clamped to a few lines, with a toggle to read the whole thing. */
-function Goal({ text }: { text: string }) {
+const ShowSide = ({ onShow }: { onShow: () => void }) => (
+  <button className="quiet small" onClick={onShow} aria-label="Show the sidebar" title="Show the sidebar (⌘\)">
+    <SideIcon />
+  </button>
+);
+
+/** The goal on one line. A click shows all of it. */
+function Title({ text, where }: { text: string; where: string }) {
   const [open, setOpen] = useState(false);
-  const long = text.length > 160;
   return (
-    <div className="goal-text">
-      <h2 className={long && !open ? 'clamped' : ''}>{text}</h2>
-      {long && (
-        <button className="link" onClick={() => setOpen(!open)}>
-          {open ? 'Show less' : 'Show the whole goal'}
-        </button>
-      )}
+    <div className="page-title">
+      <h1 className={open ? 'open' : ''} title={open ? undefined : text} onClick={() => setOpen(!open)}>
+        {text}
+      </h1>
+      <p className="faint">{where}</p>
     </div>
   );
 }

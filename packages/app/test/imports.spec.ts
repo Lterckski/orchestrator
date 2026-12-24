@@ -1,7 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { setup, two } from '../../engine/test/agents';
+import { ready, setup, two } from '../../engine/test/agents';
 import { tempDir } from '../../engine/test/fakes';
 
 // Projects Claude Code and Antigravity already know show up in the folder menu, and open with one click.
@@ -17,15 +17,15 @@ test('opens a project from Claude Code or Antigravity, keeping the typed goal', 
   );
   const app = await electron.launch({
     args: ['.', '--no-sandbox'],
-    env: { ...process.env, ORCH_HOME: tempDir('home-'), ORCH_CLAUDE_PROJECTS: claudeStore, ORCH_AGY_PROJECTS: agyStore },
+    env: { ...process.env, ORCH_HOME: tempDir('home-'), ORCH_CLAUDE_PROJECTS: claudeStore, ORCH_AGY_PROJECTS: agyStore, ...ready() },
   });
   const page = await app.firstWindow();
-  await page.getByLabel('What should get done?').fill('add two files');
+  await page.getByLabel('Your goal').fill('add two files');
 
   await page.getByRole('button', { name: 'Project or folder' }).click();
   await page.getByRole('group', { name: 'From Claude Code' }).getByRole('menuitem', { name: basename(fromClaude) }).click();
   await expect(page.getByTestId('repo-status')).toContainText(basename(fromClaude));
-  await expect(page.getByLabel('What should get done?')).toHaveValue('add two files');
+  await expect(page.getByLabel('Your goal')).toHaveValue('add two files');
 
   await page.getByRole('button', { name: 'Project or folder' }).click();
   await page.getByRole('group', { name: 'From Antigravity' }).getByRole('menuitem', { name: 'Agy project' }).click();

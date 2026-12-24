@@ -1,29 +1,21 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AgentSettings, ChatTurn, Owner } from '@orchestrator/engine';
-import type { ModelGroup, RepoInfo } from '../../preload/index';
+import type { ModelGroup, RepoInfo, Usage } from '../../preload/index';
 import { Mark } from './Mark';
-import { Working } from './Working';
+import { Popover, Prose, Segments } from './Ui';
+import { AGENTS, backAt, nameOf, otherOf, teamOf } from './agents';
 import { Waveform } from './Voice';
 
 export type AgentChoices = Partial<Record<Owner, AgentSettings>>;
 
-type Option = { value: string; label: string };
-const DEFAULT: Option = { value: '', label: 'Your default' };
-const EFFORT_LABEL: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
-const effortOptions = (efforts: string[]): Option[] => efforts.map((e) => ({ value: e, label: EFFORT_LABEL[e] ?? e }));
+const EFFORTS: Record<Owner, string[]> = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], agy: ['low', 'medium', 'high'] };
+const EFFORT_LABEL: Record<string, string> = { '': 'Default', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra', max: 'Max' };
+const CLAUDE_MODELS: ModelGroup[] = ['opus', 'sonnet', 'haiku', 'fable'].map((model) => ({ model, efforts: [] }));
 /** gemini-4-neon → Gemini 4 Neon, opus → Opus */
 const pretty = (m: string) => m.replace(/(^|-)(\w)/g, (_, dash, c) => (dash ? ' ' : '') + c.toUpperCase());
 
-/** The agents Cadre can start, with the models and effort levels each CLI accepts. agy's models come from `agy models`. */
-const AGENTS: { id: Owner; name: string; models: ModelGroup[]; efforts: string[] }[] = [
-  {
-    id: 'claude',
-    name: 'Claude',
-    models: ['opus', 'sonnet', 'haiku', 'fable'].map((model) => ({ model, efforts: [] })),
-    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-  },
-  { id: 'agy', name: 'Antigravity', models: [], efforts: ['low', 'medium', 'high'] },
-];
+/** Shown until there is a first run. */
+const EXAMPLES = ['Find a bug and fix it', 'Add tests where there are none', 'Bring the README up to date'];
 
 /** Which model group a saved pick belongs to, and the effort baked into its name, if any. */
 function selected(models: ModelGroup[], pick: AgentSettings): { group?: ModelGroup; baked?: string } {
@@ -50,14 +42,13 @@ const greeting = () => {
 
 type Props = {
   repo: RepoInfo | null;
+  /** The chosen folder can't be used, and why. */
   repoError: string;
+  checking: boolean;
   goal: string;
   setGoal: (g: string) => void;
-  planning: boolean;
   canPlan: boolean;
   onPlan: () => void;
-  /** Missing until the folder being planned in is known. */
-  onStop?: () => void;
   onChooseFolder: () => void;
   onNoFolder: () => void;
   onOpenFolder: (path: string) => void;
@@ -70,35 +61,15 @@ type Props = {
   /** One agent for everything, or null for both. */
   only: Owner | null;
   setOnly: (o: Owner | null) => void;
-  children?: ReactNode;
+  usage: Usage | null;
 };
 
-/** Start screen: a greeting, one goal box, and below it the folder and each agent's model and effort. */
-export function Home({
-  repo,
-  repoError,
-  goal,
-  setGoal,
-  planning,
-  canPlan,
-  onPlan,
-  onStop,
-  onChooseFolder,
-  onNoFolder,
-  onOpenFolder,
-  choices,
-  setChoices,
-  chat,
-  planner,
-  setPlanner,
-  only,
-  setOnly,
-  children,
-}: Props) {
+/** Start screen: a greeting, one goal box, and in it the folder and the agents' settings. */
+export function Home({ repo, repoError, checking, goal, setGoal, canPlan, onPlan, onChooseFolder, onNoFolder, onOpenFolder, choices, setChoices, chat, planner, setPlanner, only, setOnly, usage }: Props) {
   const api = window.orchestrator;
   const [agyModels, setAgyModels] = useState<ModelGroup[] | null>(null);
-  // Only ask agy for its models when the user opens its picker.
-  const loadAgyModels = () => agyModels ?? api.agyModels().then(setAgyModels);
+  // Only ask agy for its models when the user opens the settings.
+  const loadAgyModels = () => only !== 'claude' && !agyModels && api.agyModels().then(setAgyModels);
   const box = useRef<HTMLTextAreaElement>(null);
   const [micNote, setMicNote] = useState('');
   const [listening, setListening] = useState(false);
@@ -115,19 +86,23 @@ export function Home({
     setListening(false);
     api.dictate();
   };
-  useEffect(() => {
-    if (planning && listening) stopListening();
-  }, [planning]);
   type Imports = Awaited<ReturnType<typeof api.importable>>;
   const [imports, setImports] = useState<Imports | null>(null);
   const loadImports = () => api.importable().then(setImports);
-  const ready = canPlan && !!goal.trim() && !planning;
+  const ready = canPlan && !!goal.trim();
+  const send = () => {
+    if (!ready) return;
+    if (listening) stopListening();
+    onPlan();
+  };
+  const folder = repo ? repo.repo.split('/').pop() : null;
+  const plans = only ?? planner;
+  const out = backAt(usage, plans);
 
   return (
     <section className="home">
-      {children}
       {chat.length === 0 ? (
-        <h1 className="greet">
+        <h1 className="greet serif">
           <Mark size={36} />
           {greeting()}
         </h1>
@@ -137,37 +112,93 @@ export function Home({
       <div className="box">
         <textarea
           ref={box}
-          id="goal"
           className={listening ? 'dictating' : undefined}
-          aria-label="What should get done?"
+          aria-label="Your goal"
           rows={3}
           value={goal}
-          placeholder={listening ? 'Listening…' : 'What should get done?'}
+          placeholder={listening ? 'Listening…' : chat.length ? 'Reply' : 'What should we build?'}
           onChange={(e) => setGoal(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape' && listening) stopListening();
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ready) onPlan();
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              send();
+            }
           }}
-          disabled={planning}
           autoFocus
         />
         <div className="box-foot">
-          {planning ? <Working kind="planning" /> : listening ? <Waveform /> : <span className="faint">{micNote}</span>}
-          <div className="mic-group" hidden={planning}>
-            <button
-              className={`mic quiet${listening ? ' on' : ''}`}
-              aria-label="Voice typing"
-              aria-pressed={listening}
-              title={listening ? 'Stop voice typing' : 'Voice typing (macOS Dictation)'}
-              onClick={dictate}
-              disabled={planning}
-            >
+          <Popover
+            label={
+              <span data-testid="repo-status" title={repo?.repo ?? 'Cadre makes a new folder in ~/Orchestrator/tasks'}>
+                <FolderIcon /> {checking ? 'Checking the folder…' : repo ? `${folder} · ${repo.base}` : 'New task folder'}
+              </span>
+            }
+            ariaLabel={repo ? `Project or folder: ${folder} on ${repo.base}` : 'Project or folder: new task folder'}
+            onOpen={loadImports}
+          >
+            {(close) => (
+              <>
+                <button role="menuitem" onClick={() => (close(), onChooseFolder())}>
+                  Choose project folder
+                </button>
+                <button role="menuitem" onClick={() => (close(), onNoFolder())}>
+                  Just a task <span className="faint">New folder in ~/Orchestrator/tasks</span>
+                </button>
+                {(
+                  [
+                    ['claude', 'From Claude Code'],
+                    ['agy', 'From Antigravity'],
+                  ] as const
+                ).map(([from, title]) => {
+                  const list = (imports?.[from] ?? []).filter((p) => p.path !== repo?.repo);
+                  return (
+                    list.length > 0 && (
+                      <div key={from} role="group" aria-label={title} className="menu-section">
+                        <p className="menu-head">
+                          <i className={`dot ${from}`} aria-hidden /> {title}
+                        </p>
+                        {list.map((p) => (
+                          <button key={p.path} role="menuitem" title={p.path} onClick={() => (close(), onOpenFolder(p.path))}>
+                            {p.name}
+                          </button>
+                        ))}
+                      </div>
+                    )
+                  );
+                })}
+              </>
+            )}
+          </Popover>
+          <Popover menu={false} className="settings" ariaLabel="Agent settings" onOpen={loadAgyModels} label={only ? `${nameOf(only)} only` : `${nameOf(planner)} plans`}>
+            {() => (
+              <>
+                <div className="setting">
+                  <span>Who works</span>
+                  <Segments label="Who works" value={only ?? 'both'} onPick={(v) => setOnly(v === 'both' ? null : v)} options={[{ value: 'both', label: 'Both' }, ...AGENTS.map((a) => ({ value: a.id, label: `${a.name} only` }))]} />
+                </div>
+                {!only && (
+                  <div className="setting">
+                    <span>Who plans</span>
+                    <Segments label="Who plans" value={planner} onPick={setPlanner} options={AGENTS.map((a) => ({ value: a.id, label: a.name }))} />
+                  </div>
+                )}
+                {teamOf(only).map((a) => (
+                  <AgentSetting key={a.id} id={a.id} models={a.id === 'agy' ? agyModels : CLAUDE_MODELS} pick={choices[a.id] ?? {}} save={(next) => setChoices({ ...choices, [a.id]: next })} />
+                ))}
+                {only && <p className="faint">{nameOf(only)} plans, does the jobs and reviews them itself.</p>}
+              </>
+            )}
+          </Popover>
+          {listening ? <Waveform /> : <span className="faint grow">{micNote}</span>}
+          <div className="mic-group">
+            <button className={`mic quiet${listening ? ' on' : ''}`} aria-label="Voice typing" aria-pressed={listening} title={listening ? 'Stop voice typing' : 'Voice typing (macOS Dictation)'} onClick={dictate}>
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
                 <rect x="5.5" y="1.75" width="5" height="8" rx="2.5" fill={listening ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.4" />
                 <path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
               </svg>
             </button>
-            <Popover label={null} ariaLabel="Voice typing options" align="end" disabled={planning} className="mic-more">
+            <Popover label={null} ariaLabel="Voice typing options" align="end" className="mic-more">
               {(close) => (
                 <>
                   <button role="menuitem" onClick={() => (close(), api.dictationSettings())}>
@@ -178,197 +209,86 @@ export function Home({
               )}
             </Popover>
           </div>
-          {planning ? (
-            <StopPlanning onStop={onStop} />
-          ) : (
-            <button className="send primary" aria-label="Make a plan" title="Make a plan (⌘↵)" onClick={onPlan} disabled={!ready}>
-              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
-                <path d="M7 12V2M2.5 6.5 7 2l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          )}
+          <button className="primary" onClick={send} disabled={!ready}>
+            {chat.length ? 'Send' : 'Plan it'}
+          </button>
         </div>
       </div>
-
       <div className="under">
-        <Popover
-          label={
-            repo ? (
-              <span data-testid="repo-status" title={repo.repo}>
-                <span className="ok-dot" aria-hidden /> {repo.repo.split('/').pop()} <span className="faint">{repo.base}</span>
-              </span>
-            ) : (
-              'Project or folder'
-            )
-          }
-          ariaLabel={repo ? `Project or folder: ${repo.repo.split('/').pop()} on ${repo.base}` : undefined}
-          disabled={planning}
-          onOpen={loadImports}
-        >
-          {(close) => (
-            <>
-              <button role="menuitem" onClick={() => (close(), onChooseFolder())}>
-                Choose project folder
+        {repoError ? (
+          <p className="alert" data-testid="repo-error" role="alert">
+            {repoError}
+          </p>
+        ) : out ? (
+          <p className="warn">
+            {nameOf(plans)} is out until {out}.{' '}
+            {!only && (
+              <button className="link" onClick={() => setPlanner(otherOf(planner))}>
+                Plan with {nameOf(otherOf(planner))}
               </button>
-              <button role="menuitem" onClick={() => (close(), onNoFolder())}>
-                Just a task <span className="faint">New folder in ~/Orchestrator/tasks</span>
-              </button>
-              {(
-                [
-                  ['claude', 'From Claude Code'],
-                  ['agy', 'From Antigravity'],
-                ] as const
-              ).map(([from, title]) => {
-                const list = (imports?.[from] ?? []).filter((p) => p.path !== repo?.repo);
-                return (
-                  list.length > 0 && (
-                    <div key={from} role="group" aria-label={title} className="menu-section">
-                      <p className="menu-head">
-                        <i className={`dot ${from}`} aria-hidden /> {title}
-                      </p>
-                      {list.map((p) => (
-                        <button key={p.path} role="menuitem" title={p.path} onClick={() => (close(), onOpenFolder(p.path))}>
-                          {p.name}
-                        </button>
-                      ))}
-                    </div>
-                  )
-                );
-              })}
-            </>
-          )}
-        </Popover>
-        <div className="agents">
-          <Popover
-            align="end"
-            ariaLabel={`Works with ${only ? `${only === 'agy' ? 'Antigravity' : 'Claude'} only` : 'both agents'}`}
-            disabled={planning}
-            label={only ? `${only === 'agy' ? 'Antigravity' : 'Claude'} only` : 'Both agents'}
-          >
-            {(close) => (
-              <>
-                <p className="menu-title">Who does the work</p>
-                {(
-                  [
-                    [null, 'Both, side by side'],
-                    ['claude', 'Claude only'],
-                    ['agy', 'Antigravity only'],
-                  ] as const
-                ).map(([id, name]) => (
-                  <button key={name} role="menuitemradio" aria-checked={only === id} onClick={() => (setOnly(id), close())}>
-                    {id && <i className={`dot ${id}`} aria-hidden />} {name}
-                    {only === id && <Tick />}
-                  </button>
-                ))}
-                <p className="menu-foot faint">With one agent, it plans, does the jobs and reviews them itself. The other one gets no work.</p>
-              </>
             )}
-          </Popover>
-          {!only && (
-            <Popover
-              align="end"
-              ariaLabel={`Plans with ${planner === 'agy' ? 'Antigravity' : 'Claude Code'}`}
-              disabled={planning}
-              label={
-                <>
-                  <span className="faint">Plans with</span> <i className={`dot ${planner}`} aria-hidden /> {planner === 'agy' ? 'Antigravity' : 'Claude'}
-                </>
-              }
-            >
-              {(close) => (
-                <>
-                  <p className="menu-title">Who writes the plan</p>
-                  {(
-                    [
-                      ['claude', 'Claude Code'],
-                      ['agy', 'Antigravity'],
-                    ] as const
-                  ).map(([id, name]) => (
-                    <button key={id} role="menuitemradio" aria-checked={planner === id} onClick={() => (setPlanner(id), close())}>
-                      <i className={`dot ${id}`} aria-hidden /> {name}
-                      {planner === id && <Tick />}
-                    </button>
-                  ))}
-                  <p className="menu-foot faint">It reads your project without changing anything, with the model and effort you picked for it.</p>
-                </>
-              )}
-            </Popover>
-          )}
-          {AGENTS.filter((a) => !only || a.id === only).map((a) => {
-            const models = a.id === 'agy' ? (agyModels ?? []) : a.models;
-            const pick = choices[a.id] ?? {};
-            const save = (next: AgentSettings) => setChoices({ ...choices, [a.id]: next });
-            const { group, baked } = selected(models, pick);
-            // A model whose names carry the effort (gemini-4-neon-high) takes its effort from the name, so no separate --effort.
-            const efforts = group?.efforts.length ? effortOptions(group.efforts) : [DEFAULT, ...effortOptions(a.efforts)];
-            const effortNow = group?.efforts.length ? baked : (pick.effort ?? '');
-            const pickModel = (g?: ModelGroup) => {
-              if (!g) return save({ effort: pick.effort });
-              if (!g.efforts.length) return save({ model: g.model, effort: group?.efforts.length ? undefined : pick.effort });
-              const keep = baked ?? pick.effort;
-              const e = keep && g.efforts.includes(keep) ? keep : g.efforts.includes('medium') ? 'medium' : g.efforts[0];
-              save({ model: `${g.model}-${e}` });
-            };
-            const pickEffort = (e: string) => (group?.efforts.length ? save({ model: `${group.model}-${e}` }) : save({ ...pick, effort: e || undefined }));
-            const modelOptions: { key: string; label: string; on: boolean; g?: ModelGroup }[] = [
-              { key: '', label: DEFAULT.label, on: !pick.model },
-              ...models.map((g) => ({ key: g.model, label: pretty(g.model), on: group === g, g })),
-            ];
-            return (
-              <Popover
-                key={a.id}
-                align="end"
-                ariaLabel={`${a.name} model and effort`}
-                onOpen={a.id === 'agy' ? loadAgyModels : undefined}
-                disabled={planning}
-                label={
-                  <>
-                    <i className={`dot ${a.id}`} aria-hidden /> {a.name}
-                  </>
-                }
-              >
-                {() => (
-                  <>
-                    <p className="menu-title">{a.name}</p>
-                    <div className="menu-cols">
-                      <div role="group" aria-label="Model">
-                        <p className="menu-head">Model</p>
-                        {modelOptions.map((m) => (
-                          <button key={m.key} role="menuitemradio" aria-checked={m.on} onClick={() => pickModel(m.g)}>
-                            {m.label}
-                            {m.on && <Tick />}
-                          </button>
-                        ))}
-                        {a.id === 'agy' && !agyModels && <p className="menu-note faint">Loading models…</p>}
-                      </div>
-                      <div role="group" aria-label="Effort">
-                        <p className="menu-head">Effort</p>
-                        {efforts.map((e) => (
-                          <button key={e.value} role="menuitemradio" aria-checked={effortNow === e.value} onClick={() => pickEffort(e.value)}>
-                            {e.label}
-                            {effortNow === e.value && <Tick />}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <p className="menu-foot faint">
-                      Your default is what <code>{a.id}</code> uses when you run it in Terminal.
-                    </p>
-                  </>
-                )}
-              </Popover>
-            );
-          })}
-        </div>
+          </p>
+        ) : (
+          !goal &&
+          !chat.length && (
+            <div className="examples">
+              {EXAMPLES.map((x) => (
+                <button key={x} className="quiet" onClick={() => (setGoal(x), box.current?.focus())}>
+                  {x}
+                </button>
+              ))}
+            </div>
+          )
+        )}
       </div>
-      {repoError && (
-        <p className="alert inline" data-testid="repo-status">
-          {repoError}
-        </p>
-      )}
     </section>
   );
 }
+
+/** One agent's model and effort. "Default" is what its command uses when you run it in Terminal. */
+function AgentSetting({ id, models, pick, save }: { id: Owner; models: ModelGroup[] | null; pick: AgentSettings; save: (s: AgentSettings) => void }) {
+  const name = nameOf(id);
+  const { group, baked } = selected(models ?? [], pick);
+  // A model whose names carry the effort (gemini-4-neon-high) takes its effort from the name, so no separate --effort.
+  const inName = !!group?.efforts.length;
+  const pickModel = (g?: ModelGroup) => {
+    if (!g) return save({ effort: inName ? undefined : pick.effort });
+    if (!g.efforts.length) return save({ model: g.model, effort: inName ? undefined : pick.effort });
+    const keep = baked ?? pick.effort;
+    const e = keep && g.efforts.includes(keep) ? keep : g.efforts.includes('medium') ? 'medium' : g.efforts[0];
+    save({ model: `${g.model}-${e}` });
+  };
+  const pickEffort = (e: string) => (inName ? save({ model: `${group!.model}-${e}` }) : save({ ...pick, effort: e || undefined }));
+  return (
+    <div className="agent-setting">
+      <div className="setting">
+        <span>
+          <i className={`dot ${id}`} aria-hidden /> {name}
+        </span>
+        <select aria-label={`${name} model`} value={group?.model ?? pick.model ?? ''} onChange={(e) => pickModel(models?.find((g) => g.model === e.target.value))}>
+          <option value="">Default model</option>
+          {!models && <option disabled>Loading models…</option>}
+          {pick.model && !group && <option value={pick.model}>{pretty(pick.model)}</option>}
+          {models?.map((g) => (
+            <option key={g.model} value={g.model}>
+              {pretty(g.model)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="setting">
+        <span className="faint">Effort</span>
+        <Segments label={`${name} effort`} value={inName ? (baked ?? '') : (pick.effort ?? '')} onPick={pickEffort} options={(inName ? group!.efforts : ['', ...EFFORTS[id]]).map((e) => ({ value: e, label: EFFORT_LABEL[e] ?? e }))} />
+      </div>
+    </div>
+  );
+}
+
+const FolderIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+    <path d="M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H8L6.5 3.5h-4a1 1 0 0 0-1 1z" />
+  </svg>
+);
 
 /** Sits where the send button was while the planner works. */
 export function StopPlanning({ onStop }: { onStop?: () => void }) {
@@ -394,71 +314,13 @@ export function Chat({ turns }: { turns: ChatTurn[] }) {
         <div key={i} className={`bubble ${t.who}`} data-testid={`chat-${t.who}`}>
           {t.who !== 'you' && (
             <span className="by">
-              <i className={`dot ${t.who}`} aria-hidden /> {t.who === 'agy' ? 'Antigravity' : 'Claude'}
+              <i className={`dot ${t.who}`} aria-hidden /> {nameOf(t.who)}
             </span>
           )}
-          {t.text}
+          {t.who === 'you' ? t.text : <Prose text={t.text} />}
         </div>
       ))}
       <div ref={end} />
     </div>
   );
 }
-
-/** A quiet text button that opens a small menu above or below it. Closes on Escape or a click outside. */
-function Popover({
-  label,
-  ariaLabel,
-  align = 'start',
-  disabled,
-  onOpen,
-  className,
-  children,
-}: {
-  className?: string;
-  label: ReactNode;
-  ariaLabel?: string;
-  align?: 'start' | 'end';
-  disabled?: boolean;
-  onOpen?: () => void;
-  children: (close: () => void) => ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', esc);
-    return () => (document.removeEventListener('mousedown', away), document.removeEventListener('keydown', esc));
-  }, [open]);
-  return (
-    <div className={`popover${className ? ' ' + className : ''}`} ref={ref}>
-      <button
-        className="quiet"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={ariaLabel}
-        disabled={disabled}
-        onClick={() => (!open && onOpen?.(), setOpen(!open))}
-      >
-        {label}
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
-          <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
-      {open && (
-        <div className={`menu ${align}`} role="menu">
-          {children(() => setOpen(false))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const Tick = () => (
-  <svg className="check" width="12" height="12" viewBox="0 0 12 12" aria-hidden>
-    <path d="M2.5 6.5 5 9l4.5-6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);

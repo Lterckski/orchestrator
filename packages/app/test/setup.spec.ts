@@ -14,18 +14,15 @@ test('shows how to fix a missing or signed-out agent, and blocks planning until 
   });
   const page = await app.firstWindow();
   const card = page.getByTestId('setup');
-  await expect(card).toContainText('Claude Code is not installed');
+  await expect(card).toContainText('Not installed');
   await expect(card).toContainText('https://claude.ai/install.sh');
-  await expect(card).toContainText('Antigravity CLI is not signed in');
+  await expect(card).toContainText('Not signed in');
 
-  await page.getByRole('button', { name: 'Project or folder' }).click();
-  await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
-  await page.getByLabel('What should get done?').fill('add two files');
-  await expect(page.getByRole('button', { name: 'Make a plan' })).toBeDisabled();
+  await expect(page.getByLabel('Your goal')).toHaveCount(0);
   await app.close();
 });
 
-test('the setup card stays away when both agents are ready, and "Check again" clears it', async () => {
+test('"Check again" clears the setup screen once both agents are ready', async () => {
   const s = setup(two);
   writeFileSync(join(s.bins, 'agy.signed-out'), '');
   const app = await electron.launch({
@@ -33,13 +30,13 @@ test('the setup card stays away when both agents are ready, and "Check again" cl
     env: { ...process.env, ORCH_HOME: tempDir('home-'), ORCH_TEST_REPO: s.repo, CLAUDE_BIN: s.opts.claudeBin, AGY_BIN: s.opts.agyBin },
   });
   const page = await app.firstWindow();
-  await expect(page.getByTestId('setup')).toContainText('Antigravity CLI is not signed in');
+  await expect(page.getByTestId('setup')).toContainText('Not signed in');
   rmSync(join(s.bins, 'agy.signed-out'));
   await page.getByRole('button', { name: 'Check again' }).click();
   await expect(page.getByTestId('setup')).toHaveCount(0);
   await page.getByRole('button', { name: 'Project or folder' }).click();
   await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
-  await page.getByLabel('What should get done?').fill('add two files');
-  await expect(page.getByRole('button', { name: 'Make a plan' })).toBeEnabled();
+  await page.getByLabel('Your goal').fill('add two files');
+  await expect(page.getByRole('button', { name: 'Plan it' })).toBeEnabled();
   await app.close();
 });

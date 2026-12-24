@@ -1,7 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { setup, two } from '../../engine/test/agents';
+import { ready, setup, two } from '../../engine/test/agents';
 import { tempDir } from '../../engine/test/fakes';
 
 // Start screen: greeting, goal box, and a model and effort picker for each agent that reaches the CLIs.
@@ -17,31 +17,30 @@ test('the chosen model and effort reach claude and agy, and are remembered', asy
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)$/);
   await expect(page.getByText('Two agents')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Claude model and effort' }).click();
-  await page.getByRole('menuitemradio', { name: 'Sonnet' }).click();
-  await page.getByRole('menuitemradio', { name: 'High', exact: true }).click();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Claude model and effort' })).toHaveText('Claude');
+  await page.getByRole('button', { name: 'Agent settings' }).click();
+  await page.getByLabel('Claude model').selectOption({ label: 'Sonnet' });
+  await page.getByRole('group', { name: 'Claude effort' }).getByRole('button', { name: 'High', exact: true }).click();
 
-  await page.getByRole('button', { name: 'Antigravity model and effort' }).click();
   // agy's names carry the effort, so they show once per model, with only that model's efforts beside them.
-  await expect(page.getByRole('menuitemradio', { name: 'Gemini 4 Carbon' })).toBeVisible();
-  await page.getByRole('menuitemradio', { name: 'Gemini 4 Neon' }).click();
-  await expect(page.getByRole('group', { name: 'Effort' }).getByRole('menuitemradio')).toHaveText(['Low', 'High']);
-  await page.getByRole('menuitemradio', { name: 'Low', exact: true }).click();
+  const agyModel = page.getByLabel('Antigravity model');
+  await expect(agyModel.getByRole('option')).toHaveText(['Default model', 'Gemini 4 Neon', 'Gemini 4 Carbon']);
+  await agyModel.selectOption({ label: 'Gemini 4 Neon' });
+  const agyEffort = page.getByRole('group', { name: 'Antigravity effort' });
+  await expect(agyEffort.getByRole('button')).toHaveText(['Low', 'High']);
+  await agyEffort.getByRole('button', { name: 'Low', exact: true }).click();
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Project or folder' }).click();
   await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
-  await page.getByLabel('What should get done?').fill('add two files');
-  await page.getByRole('button', { name: 'Make a plan' }).click();
+  await page.getByLabel('Your goal').fill('add two files');
+  await page.getByRole('button', { name: 'Plan it' }).click();
   // Every claude and agy job, review and plan got the picked model and effort.
   const runs = (n: string) =>
     readdirSync(join(s.bins, `${n}.calls`))
       .map((f) => readFileSync(join(s.bins, `${n}.calls`, f), 'utf8'))
       .join('\n');
   await page.getByRole('button', { name: 'Approve and start' }).click();
-  await expect(page.getByRole('heading', { name: 'Review and merge' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: /ready to merge/ })).toBeVisible({ timeout: 20_000 });
   const count = (text: string, part: string) => text.split(part).length - 1;
   const claude = runs('claude');
   const agy = runs('agy');
@@ -53,17 +52,17 @@ test('the chosen model and effort reach claude and agy, and are remembered', asy
   // Picks are remembered for next time.
   const again = await electron.launch({ args: ['.', '--no-sandbox'], env });
   const page2 = await again.firstWindow();
-  await page2.getByRole('button', { name: 'Claude model and effort' }).click();
-  await expect(page2.getByRole('menuitemradio', { name: 'Sonnet' })).toHaveAttribute('aria-checked', 'true');
-  await expect(page2.getByRole('menuitemradio', { name: 'High', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await page2.getByRole('button', { name: 'Agent settings' }).click();
+  await expect(page2.getByLabel('Claude model')).toHaveValue('sonnet');
+  await expect(page2.getByRole('group', { name: 'Claude effort' }).getByRole('button', { name: 'High', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await again.close();
 });
 
 test('the mic starts voice typing in the goal box', async () => {
-  const app = await electron.launch({ args: ['.', '--no-sandbox'], env: { ...process.env, ORCH_HOME: tempDir('home-') } });
+  const app = await electron.launch({ args: ['.', '--no-sandbox'], env: { ...process.env, ORCH_HOME: tempDir('home-'), ...ready() } });
   const page = await app.firstWindow();
   await page.getByRole('button', { name: 'Voice typing', exact: true }).click();
-  await expect(page.getByLabel('What should get done?')).toBeFocused();
+  await expect(page.getByLabel('Your goal')).toBeFocused();
   // These tests run on Linux, where there is no macOS Dictation to start.
   if (process.platform !== 'darwin') await expect(page.getByText('Voice typing needs macOS Dictation.')).toBeVisible();
   await app.close();
@@ -73,11 +72,11 @@ test('while listening: the mic lights up, the goal text turns italic and a live 
   const app = await electron.launch({
     // A fake microphone, so the waveform has sound to show.
     args: ['.', '--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
-    env: { ...process.env, ORCH_HOME: tempDir('home-'), ORCH_TEST_DICTATION: '1' },
+    env: { ...process.env, ORCH_HOME: tempDir('home-'), ORCH_TEST_DICTATION: '1', ...ready() },
   });
   const page = await app.firstWindow();
   const mic = page.getByRole('button', { name: 'Voice typing', exact: true });
-  const goal = page.getByLabel('What should get done?');
+  const goal = page.getByLabel('Your goal');
   await mic.click();
   await expect(mic).toHaveAttribute('aria-pressed', 'true');
   await expect(goal).toHaveCSS('font-style', 'italic');

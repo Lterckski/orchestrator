@@ -17,19 +17,22 @@ async function open() {
 async function makePlan(page: Page) {
   await page.getByRole('button', { name: 'Project or folder' }).click();
   await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
-  await page.getByLabel('What should get done?').fill('add two files');
-  await page.getByRole('button', { name: 'Make a plan' }).click();
+  await page.getByLabel('Your goal').fill('add two files');
+  await page.getByRole('button', { name: 'Plan it' }).click();
   await expect(page.getByRole('button', { name: 'Approve and start' })).toBeVisible();
 }
+
+/** The name of the run that was just planned. */
+const runOf = (page: Page, repo: string) => page.evaluate((dir) => window.orchestrator.listSidebar().then((d) => d.projects.find((p) => p.path === dir)!.goals[0].run!), repo);
 
 test('a plan sent from the renderer is ignored: main runs the plan it made', async () => {
   const { s, app, page } = await open();
   await makePlan(page);
-  const r = await page.evaluate(async (repo) => {
+  const r = await page.evaluate(async ({ repo, run }) => {
     const evil = { goal: 'g', base: 'main', baseSha: '', subtasks: [{ id: 't1', title: 'x', owner: 'claude', files: ['a'], dependsOn: [], doneCheck: 'touch PWNED', status: 'planned' }, { id: 't2', title: 'y', owner: 'agy', files: ['b'], dependsOn: [], doneCheck: null, status: 'planned' }] };
     // @ts-expect-error extra argument on purpose
-    return window.orchestrator.startRun(repo, evil);
-  }, s.repo);
+    return window.orchestrator.startRun(repo, run, evil);
+  }, { repo: s.repo, run: await runOf(page, s.repo) });
   expect(r).toMatchObject({ ok: true });
   const { run } = (r as { value: { run: string } }).value;
   expect(existsSync(join(s.repo, 'orchestrator', 'worktrees', run, 't1', 't1.txt'))).toBe(true);
@@ -41,8 +44,9 @@ test('review ids that leave the reviews folder read nothing', async () => {
   const { s, app, page } = await open();
   await makePlan(page);
   writeFileSync(join(s.repo, 'orchestrator', 'secret.md'), 'top secret');
-  const text = await page.evaluate((repo) => window.orchestrator.readReview(repo, '../../../secret'), s.repo);
-  expect(text).toBe('');
+  const at = { repo: s.repo, run: await runOf(page, s.repo) };
+  expect(await page.evaluate(({ repo, run }) => window.orchestrator.readJob(repo, run, '../../../secret'), at)).toEqual({ files: [], review: '', before: '', handoff: '' });
+  expect(await page.evaluate(({ repo }) => window.orchestrator.openRun(repo, '../..'), at)).toMatchObject({ ok: false });
   await app.close();
 });
 
