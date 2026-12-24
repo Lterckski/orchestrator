@@ -64,3 +64,8 @@ export const two = [
   { id: 't2', title: 'two', owner: 'agy', files: ['t2.txt'], dependsOn: [], doneCheck: null },
 ];
 
+/** Environment for an app test that needs both agents installed and signed in, and doesn't care what they do. */
+export const ready = () => {
+  const { opts } = setup(two);
+  return { CLAUDE_BIN: opts.claudeBin, AGY_BIN: opts.agyBin };
+};

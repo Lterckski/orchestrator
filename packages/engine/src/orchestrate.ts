@@ -4,7 +4,7 @@ import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
 import { runShell } from './proc.js';
 import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf, tracksStateDir, worktreeOf } from './git.js';
-import { AGENT_NAMES, nextWave, renderPlanMd, validatePlan, type Owner, type Plan, type Subtask } from './plan.js';
+import { AGENT_NAMES, nextWave, renderPlanMd, runStatus, validatePlan, type Owner, type Plan, type RunStatus, type Subtask } from './plan.js';
 import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief, type ChatTurn } from './prompts.js';
 import { STEPS_FILE, actionOf, parseSteps, type Step } from './progress.js';
 import type { AgentResult, AgentSettings } from './types.js';
@@ -86,6 +86,15 @@ export async function openRun(repo: string, run: string): Promise<Plan> {
         s.note = 'cut off before it finished';
       }
   return plan;
+}
+
+/** A saved run in one word, for a list of runs. Undefined when it can't be read. */
+export function savedStatus(repo: string, run: string): RunStatus | undefined {
+  try {
+    return runStatus(JSON.parse(readFileSync(join(historyDir(repo, run), 'plan.json'), 'utf8')) as Plan);
+  } catch {
+    return undefined;
+  }
 }
 
 export type PlanOrReply = { plan: Plan } | { reply: string; by: Owner };

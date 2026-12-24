@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { join } from 'node:path';
 import { makePlan, runAll, mergeApproved, openRun } from '../src/orchestrate.js';
 import { jobDiff, inPlan, parseDiff } from '../src/diff.js';
 import { type Subtask } from '../src/plan.js';
