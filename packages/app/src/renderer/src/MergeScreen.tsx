@@ -50,7 +50,7 @@ export function MergeScreen({ repo, plan, onMerge, onResume, past }: Props) {
         </div>
         <div className="actions">
           {held && (
-            <button onClick={onResume} disabled={busy} title="Runs the jobs on hold again from the start. Use it once the meter shows usage has refilled.">
+            <button onClick={onResume} disabled={busy} title="Runs the jobs on hold again from the start. If a usage limit held them, wait until the meter shows it has refilled.">
               Resume held jobs
             </button>
           )}
