@@ -18,6 +18,7 @@ export function App() {
   const api = window.orchestrator;
   const [repo, setRepo] = useState<RepoInfo | null>(null);
   const [repoError, setRepoError] = useState('');
+  const [checking, setChecking] = useState(false); // a chosen folder is being checked: planning now would miss it
   const [goal, setGoal] = useState('');
   const [taskMode, setTaskMode] = useState(false);
   const [stage, setStage] = useState<Stage>('start');
@@ -64,7 +65,8 @@ export function App() {
   async function choose() {
     const dir = await api.chooseRepo();
     if (!dir) return;
-    const r = await api.checkRepo(dir);
+    setChecking(true);
+    const r = await api.checkRepo(dir).finally(() => setChecking(false));
     if (r.ok) {
       setRepo(r.value);
       setRepoError('');
@@ -77,7 +79,7 @@ export function App() {
   }
 
   async function makePlan() {
-    if (!goal.trim() || !agentsReady) return;
+    if (!goal.trim() || !agentsReady || checking) return;
     setStage('planning');
     setError('');
     let dir = repo?.repo;
@@ -193,7 +195,8 @@ export function App() {
   }
 
   async function open(path: string, isTask: boolean, pastGoal?: string) {
-    const r = await api.checkRepo(path);
+    setChecking(true);
+    const r = await api.checkRepo(path).finally(() => setChecking(false));
     clear();
     if (!r.ok) return setError(r.error);
     setRepo(r.value);
@@ -247,7 +250,7 @@ export function App() {
               goal={goal}
               setGoal={setGoal}
               planning={stage === 'planning'}
-              canPlan={agentsReady}
+              canPlan={agentsReady && !checking}
               onPlan={makePlan}
               onChooseFolder={choose}
               onOpenFolder={(path) => open(path, false, goal)}
