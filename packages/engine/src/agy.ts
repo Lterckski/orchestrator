@@ -17,6 +17,8 @@ export interface AgyRun {
   timeoutMs?: number;
   /** Model and effort the user picked for agy. */
   settings?: AgentSettings;
+  /** Aborting it stops the run. */
+  signal?: AbortSignal;
   /** Each line of agy's output, as it arrives. */
   onLine?: (line: string) => void;
 }
@@ -49,10 +51,10 @@ export async function runAgy(run: AgyRun): Promise<AgentResult> {
     ...agentFlags(run.settings),
   ];
   const start = new Date().toISOString();
-  let r = await runProcess(bin, args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 25 * 60_000, onLine: run.onLine });
+  let r = await runProcess(bin, args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 25 * 60_000, onLine: run.onLine, signal: run.signal });
   // Fall back to the installer's default location when agy isn't on PATH.
   if (r.code === 127 && !run.bin && !process.env.AGY_BIN) {
-    r = await runProcess(join(homedir(), '.local/bin/agy'), args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 25 * 60_000, onLine: run.onLine });
+    r = await runProcess(join(homedir(), '.local/bin/agy'), args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 25 * 60_000, onLine: run.onLine, signal: run.signal });
   }
 
   const { result: parsed, other } = parseStream(r.stdout);
@@ -64,6 +66,7 @@ export async function runAgy(run: AgyRun): Promise<AgentResult> {
 
   let outcome: AgentResult['outcome'];
   if (r.code === 0 && status === 'SUCCESS') outcome = 'done';
+  else if (run.signal?.aborted) outcome = 'stopped';
   // Look for limit wording only in agy's own error text, never in the job's answer or its streamed work.
   else if (CAP_PATTERN.test(`${parsed.status ? JSON.stringify(parsed.error ?? '') : other}\n${r.stderr}`)) outcome = 'cap';
   else outcome = 'failed';

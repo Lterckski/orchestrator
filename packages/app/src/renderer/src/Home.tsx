@@ -56,6 +56,8 @@ type Props = {
   planning: boolean;
   canPlan: boolean;
   onPlan: () => void;
+  /** Missing until the folder being planned in is known. */
+  onStop?: () => void;
   onChooseFolder: () => void;
   onNoFolder: () => void;
   onOpenFolder: (path: string) => void;
@@ -80,6 +82,7 @@ export function Home({
   planning,
   canPlan,
   onPlan,
+  onStop,
   onChooseFolder,
   onNoFolder,
   onOpenFolder,
@@ -175,11 +178,15 @@ export function Home({
               )}
             </Popover>
           </div>
-          <button className="send primary" aria-label="Make a plan" title="Make a plan (⌘↵)" onClick={onPlan} disabled={!ready} hidden={planning}>
-            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
-              <path d="M7 12V2M2.5 6.5 7 2l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
+          {planning ? (
+            <StopPlanning onStop={onStop} />
+          ) : (
+            <button className="send primary" aria-label="Make a plan" title="Make a plan (⌘↵)" onClick={onPlan} disabled={!ready}>
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+                <path d="M7 12V2M2.5 6.5 7 2l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
         </div>
       </div>
 
@@ -360,6 +367,17 @@ export function Home({
         </p>
       )}
     </section>
+  );
+}
+
+/** Sits where the send button was while the planner works. */
+export function StopPlanning({ onStop }: { onStop?: () => void }) {
+  return (
+    <button className="send primary" aria-label="Stop planning" title="Stop planning" onClick={onStop} disabled={!onStop}>
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+        <rect x="2.5" y="2.5" width="9" height="9" rx="2" fill="currentColor" />
+      </svg>
+    </button>
   );
 }
 

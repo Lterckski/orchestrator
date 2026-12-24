@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type Agent = 'claude' | 'agy';
-export type Outcome = 'done' | 'cap' | 'failed';
+export type Outcome = 'done' | 'cap' | 'failed' | 'stopped';
 
 export interface LedgerEntry {
   id: string;

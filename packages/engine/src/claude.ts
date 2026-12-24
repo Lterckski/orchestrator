@@ -17,6 +17,8 @@ export interface ClaudeRun {
   timeoutMs?: number;
   /** Model and effort the user picked for Claude. */
   settings?: AgentSettings;
+  /** Aborting it stops the run. */
+  signal?: AbortSignal;
   /** Each line of claude's output, as it arrives. */
   onLine?: (line: string) => void;
 }
@@ -41,7 +43,7 @@ export async function runClaude(run: ClaudeRun): Promise<AgentResult> {
   args.push('--disallowedTools', DENIED_COMMANDS.map((c) => `Bash(${c} *)`).join(','));
 
   const start = new Date().toISOString();
-  const r = await runProcess(run.bin ?? claudeBin(), args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 30 * 60_000, onLine: run.onLine });
+  const r = await runProcess(run.bin ?? claudeBin(), args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 30 * 60_000, onLine: run.onLine, signal: run.signal });
 
   const { result: parsed, limits, other } = parseStream(r.stdout);
   if (limits) saveLimits(limits);
@@ -56,6 +58,7 @@ export async function runClaude(run: ClaudeRun): Promise<AgentResult> {
 
   let outcome: AgentResult['outcome'];
   if (r.code === 0 && parsed.is_error === false && response.trim()) outcome = 'done';
+  else if (run.signal?.aborted) outcome = 'stopped';
   else if (rejected || CAP_PATTERN.test(text) || CLAUDE_CAP.test(text)) outcome = 'cap';
   else outcome = 'failed';
 

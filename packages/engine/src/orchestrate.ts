@@ -27,6 +27,8 @@ export interface EngineOptions {
   onEvent?: (e: EngineEvent) => void;
   /** Asked before merging finished subtasks that a later wave needs. Return false to stop there. */
   approveMergeBetweenWaves?: (ids: string[]) => Promise<boolean>;
+  /** Aborting it stops planning, or every job of a run. Unfinished jobs go on hold; finished ones stay ready to merge. */
+  signal?: AbortSignal;
 }
 
 const stateFiles = (repo: string) => {
@@ -98,12 +100,13 @@ export async function planOrReply(
   const only = opts.current ? opts.current.only : opts.only;
   const by: Owner = only ?? opts.planner ?? 'claude';
   const prompt = planPrompt(message, { history: opts.history, current: opts.current, only });
-  const run = { id: 'plan', worktree: repo, prompt, stateDir: state, kind: 'plan' as const };
+  const run = { id: 'plan', worktree: repo, prompt, stateDir: state, kind: 'plan' as const, signal: opts.signal };
   const r =
     by === 'agy'
       ? await runAgy({ ...run, bin: opts.agyBin, settings: opts.agents?.agy })
       : await runClaude({ ...run, bin: opts.claudeBin, settings: opts.agents?.claude });
   const name = AGENT_NAMES[by];
+  if (r.outcome === 'stopped') throw new Error('Planning was stopped.');
   if (r.outcome !== 'done') throw new Error(r.outcome === 'cap' ? `${name} has hit its usage limit, so it cannot plan right now.` : `Planning failed: ${r.response || r.rawErr.trim() || 'no answer'}`);
   const raw = extractJson(r.response) as { reply?: unknown };
   if (raw && typeof raw.reply === 'string' && raw.reply.trim()) return { reply: raw.reply.trim(), by };
@@ -160,6 +163,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
   };
 
   const run = async (agent: Owner, s: Subtask, worktree: string, prompt: string, job: 'task' | 'review' | 'fix') => {
+    opts.signal?.throwIfAborted();
     const id = job === 'fix' ? `${s.id}-fix` : s.id;
     const kind = job === 'review' ? 'review' : 'task';
     const allowCommand = kind === 'task' ? s.doneCheck ?? undefined : undefined;
@@ -174,8 +178,9 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     };
     const r =
       agent === 'agy'
-        ? await runAgy({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.agyBin, settings: opts.agents?.agy })
-        : await runClaude({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.claudeBin, settings: opts.agents?.claude });
+        ? await runAgy({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.agyBin, settings: opts.agents?.agy, signal: opts.signal })
+        : await runClaude({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.claudeBin, settings: opts.agents?.claude, signal: opts.signal });
+    if (r.outcome === 'stopped') opts.signal?.throwIfAborted();
     if (r.outcome === 'cap' && !capped[agent]) {
       capped[agent] = true;
       emit({ type: 'held', agent, reason: `${agent} hit its usage limit. Its jobs that haven't started are on hold${plan.only ? '' : '; the other side keeps going'}.` });
@@ -185,7 +190,8 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
 
   const doneCheck = async (s: Subtask, wt: string) => {
     if (!s.doneCheck) return 'review only';
-    const r = await runShell(s.doneCheck, { cwd: wt, timeoutMs: 15 * 60_000 });
+    const r = await runShell(s.doneCheck, { cwd: wt, timeoutMs: 15 * 60_000, signal: opts.signal });
+    opts.signal?.throwIfAborted();
     const tail = (r.stdout + r.stderr).trim().split('\n').slice(-15).join('\n');
     return r.code === 0 ? `pass\n${tail}` : `FAIL (exit ${r.code})\n${tail}`;
   };
@@ -241,10 +247,10 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     setStatus(s, 'reviewed', `${rv.reviewer} review: ${rv.verdict}; check: ${check.split('\n')[0]}`);
   };
 
-  for (;;) {
+  while (!opts.signal?.aborted) {
     const wave = nextWave(plan);
     if (wave.length) {
-      await Promise.all(wave.map((s) => runOne(s).catch((e: Error) => setStatus(s, 'failed', e.message))));
+      await Promise.all(wave.map((s) => runOne(s).catch((e: Error) => (opts.signal?.aborted ? setStatus(s, 'held', 'stopped before it finished') : setStatus(s, 'failed', e.message)))));
       continue;
     }
     // Later subtasks wait for reviewed work they depend on. That work must be merged first, with the user's yes.
@@ -255,7 +261,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     await mergeApproved(repo, plan, needed.map((s) => s.id));
   }
   // Anything still planned can't start (its dependency failed, was held or wasn't merged).
-  for (const s of plan.subtasks) if (s.status === 'planned') setStatus(s, 'held', 'waiting on an earlier subtask');
+  for (const s of plan.subtasks) if (s.status === 'planned') setStatus(s, 'held', opts.signal?.aborted ? 'stopped before it started' : 'waiting on an earlier subtask');
   return plan;
 }
 

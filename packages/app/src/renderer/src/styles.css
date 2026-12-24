@@ -131,7 +131,7 @@ textarea::placeholder { color: var(--text-4); }
 .stage-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
 .stage-head h2 { font-size: 20px; font-weight: 600; letter-spacing: -0.015em; margin-bottom: 4px; }
 .stage-head p { margin: 0; font-size: 13px; }
-.actions { display: flex; gap: 8px; flex-shrink: 0; }
+.actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 /* unused: */ .live::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--pass); margin-right: 8px; vertical-align: middle; animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
 
@@ -313,7 +313,7 @@ textarea:focus-visible { outline: none; }
 .station { border-radius: var(--r-lg); }
 
 /* Live "still working" line: dots, a changing word, seconds. */
-.working { display: inline-flex; align-items: center; gap: 10px; margin: 10px 0 0; font-size: 13px; color: var(--text-2); }
+p.working { display: inline-flex; align-items: center; gap: 10px; margin: 10px 0 0; font-size: 13px; color: var(--text-2); }
 .working .dots { display: inline-flex; gap: 4px; }
 .working .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--claude); animation: hop 1.2s var(--ease) infinite; }
 .working.running .dots i:nth-child(2) { background: var(--agy); }

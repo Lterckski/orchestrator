@@ -9,7 +9,7 @@ import { Office } from './Office';
 import { Setup } from './Setup';
 import { Working } from './Working';
 import { Sidebar } from './Sidebar';
-import { Home, Chat, loadChoices, type AgentChoices } from './Home';
+import { Home, Chat, StopPlanning, loadChoices, type AgentChoices } from './Home';
 import { deskReducer, emptyDesks } from './desks';
 
 type Stage = 'start' | 'planning' | 'plan' | 'running' | 'merge' | 'done';
@@ -59,6 +59,7 @@ export function App() {
   const agentsReady = !!needed && needed.every((c) => c.ok);
   const [edit, setEdit] = useState('');
   const [editing, setEditing] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [editNote, setEditNote] = useState<ChatTurn | null>(null);
   const pickView = (v: 'board' | 'office') => (setView(v), localStorage.setItem('view', v));
 
@@ -112,13 +113,15 @@ export function App() {
     const message = goal.trim();
     const r = await api.askPlanner(dir, message, { agents, planner, only: only ?? undefined, history: chat });
     relist();
-    if (r.ok && 'reply' in r.value) {
+    if (r.ok && !r.value) {
+      setStage('start'); // stopped: the goal is still in the box
+    } else if (r.ok && r.value && 'reply' in r.value) {
       // Not a coding goal: answer it and stay here, ready for the next message.
       setChat([...chat, { who: 'you', text: message }, { who: r.value.by, text: r.value.reply }]);
       setGoal('');
       setStage('start');
     } else if (r.ok) {
-      if (!('plan' in r.value)) return;
+      if (!r.value || !('plan' in r.value)) return;
       setPlan(r.value.plan);
       setEditNote(null);
       setStage('plan');
@@ -137,6 +140,7 @@ export function App() {
     const r = await api.askPlanner(repo.repo, message, { agents, planner, history: chat, edit: true });
     setEditing(false);
     if (!r.ok) return setError(r.error);
+    if (!r.value) return; // stopped
     setEdit('');
     if ('reply' in r.value) setEditNote({ who: r.value.by, text: r.value.reply });
     else {
@@ -155,6 +159,7 @@ export function App() {
   async function start(resume = false) {
     if (!repo || !plan) return;
     setStage('running');
+    setStopping(false);
     setPast(false);
     setError('');
     deskEvent('reset');
@@ -163,6 +168,13 @@ export function App() {
     if (r.ok) setPlan(r.value);
     else setError(r.error);
     setStage('merge');
+  }
+
+  function stopRun() {
+    if (!repo) return;
+    setStopping(true);
+    setGate(null);
+    api.stop(repo.repo);
   }
 
   async function merge(ids: string[]) {
@@ -285,6 +297,7 @@ export function App() {
               planning={stage === 'planning'}
               canPlan={agentsReady && !checking}
               onPlan={makePlan}
+              onStop={repo ? () => api.stop(repo.repo) : undefined}
               onChooseFolder={choose}
               onOpenFolder={(path) => open(path, false, goal)}
               onNoFolder={() => (setRepo(null), setTaskMode(true), setRepoError(''))}
@@ -315,7 +328,7 @@ export function App() {
               </div>
               <div className="actions">
                 <button onClick={reset}>Cancel</button>
-                <button className="primary" onClick={() => start()}>
+                <button className="primary" onClick={() => start()} disabled={editing}>
                   Approve and start
                 </button>
               </div>
@@ -334,7 +347,10 @@ export function App() {
                   disabled={editing}
                 />
                 {editing ? (
-                  <Working kind="planning" />
+                  <>
+                    <Working kind="planning" />
+                    <StopPlanning onStop={repo ? () => api.stop(repo.repo) : undefined} />
+                  </>
                 ) : (
                   <button onClick={askEdit} disabled={!edit.trim()}>
                     Change plan
@@ -354,12 +370,17 @@ export function App() {
                 <Goal text={plan.goal} />
                 <Working kind="running" />
               </div>
-              <div className="view-switch" role="group" aria-label="View">
-                <button aria-pressed={view === 'board'} onClick={() => pickView('board')}>
-                  Board
-                </button>
-                <button aria-pressed={view === 'office'} onClick={() => pickView('office')}>
-                  Office
+              <div className="actions">
+                <div className="view-switch" role="group" aria-label="View">
+                  <button aria-pressed={view === 'board'} onClick={() => pickView('board')}>
+                    Board
+                  </button>
+                  <button aria-pressed={view === 'office'} onClick={() => pickView('office')}>
+                    Office
+                  </button>
+                </div>
+                <button onClick={stopRun} disabled={stopping} title="Stops every running job. Finished jobs can still be merged; the rest go on hold.">
+                  {stopping ? 'Stopping…' : 'Stop'}
                 </button>
               </div>
             </div>

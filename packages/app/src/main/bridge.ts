@@ -1,4 +1,4 @@
-import { ipcMain, Menu, shell, type WebContents } from 'electron';
+import { app, ipcMain, Menu, shell, type WebContents } from 'electron';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { planOrReply, openRun, runDirOf, moveJob, type ChatTurn, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type Owner } from '@orchestrator/engine';
@@ -45,6 +45,16 @@ export function registerEngine(): void {
   const plans = new Map<string, Plan>();
   const key = (dir: string) => (existsSync(dir) ? realpathSync(dir) : dir); // /tmp vs /private/tmp on macOS
   const running = new Set<string>();
+  // One per folder with planning or a run going, for the Stop button.
+  const stops = new Map<string, AbortController>();
+  const stoppable = async <T>(dir: string, f: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+    const stop = new AbortController();
+    stops.set(key(dir), stop);
+    return f(stop.signal).finally(() => stops.get(key(dir)) === stop && stops.delete(key(dir)));
+  };
+  ipcMain.handle('stop', (_e, dir: string) => stops.get(key(dir))?.abort());
+  // Agents run in their own process group, so they would outlive the app.
+  app.on('will-quit', () => stops.forEach((s) => s.abort()));
   const planFor = (dir: string) => {
     const p = plans.get(key(dir));
     if (!p) throw new Error('No plan for this project. Make a plan first.');
@@ -97,7 +107,7 @@ export function registerEngine(): void {
   ipcMain.handle('project:pin', (_e, path: string, pinned: boolean) => pinProject(path, pinned));
   // Plan, reply, or change the plan main already holds ("edit"). The renderer never sends a plan itself.
   ipcMain.handle('plan:ask', (_e, dir: string, message: string, opts: unknown) =>
-    wrap(async () => {
+    wrap(() => stoppable(dir, async (signal) => {
       const o = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
       const r = await planOrReply(dir, String(message), {
         agents: agentsFrom(o.agents),
@@ -105,10 +115,14 @@ export function registerEngine(): void {
         only: o.only === 'claude' || o.only === 'agy' ? o.only : undefined,
         history: historyFrom(o.history),
         current: o.edit === true ? planFor(dir) : undefined,
+        signal,
+      }).catch((e) => {
+        if (signal.aborted) return null; // the user stopped it, so it's not an error
+        throw e;
       });
-      if ('plan' in r) plans.set(key(dir), r.plan);
+      if (r && 'plan' in r) plans.set(key(dir), r.plan);
       return r;
-    }),
+    })),
   );
   // Hand a planned job to the other agent (drag and drop on the Plan screen).
   ipcMain.handle('plan:move', (_e, dir: string, id: string, owner: string) =>
@@ -122,7 +136,8 @@ export function registerEngine(): void {
     return wrap(() => {
       const plan = planFor(dir);
       running.add(key(dir));
-      return go(dir, plan, {
+      return stoppable(dir, (signal) => go(dir, plan, {
+        signal,
         agents: agentsFrom(agents),
         onEvent: (ev) => {
           send(ev);
@@ -132,9 +147,10 @@ export function registerEngine(): void {
           new Promise<boolean>((resolve) => {
             const id = ++gateId;
             gates.set(id, resolve);
+            signal.addEventListener('abort', () => (gates.delete(id), resolve(false)));
             ui.send('gate:between', { id, ids });
           }),
-      }).finally(() => running.delete(key(dir)));
+      })).finally(() => running.delete(key(dir)));
     });
   };
   ipcMain.handle('run:start', runWith(runAll));
