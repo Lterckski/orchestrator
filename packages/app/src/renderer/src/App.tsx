@@ -3,6 +3,7 @@ import type { Plan, EngineEvent, Owner, Subtask, AgentCheck, ChatTurn } from '@o
 import type { RepoInfo } from '../../preload/index';
 import { Lanes } from './Lanes';
 import { MergeScreen } from './MergeScreen';
+import { Mark } from './Mark';
 import { Meters } from './Meters';
 import { Office } from './Office';
 import { Setup } from './Setup';
@@ -213,10 +214,7 @@ export function App() {
       <Sidebar current={repo?.repo ?? null} refresh={listed} free={!busy} onNew={startNew} onOpen={open} />
       <div className="desk">
         <header className="bar">
-          <span className="mark" aria-hidden>
-            <i className="dot claude" />
-            <i className="dot agy" />
-          </span>
+          <Mark size={20} />
           <span className="name">Cadre</span>
           {repo && (
             <button className="repo" onClick={choose} title="Choose another project" disabled={stage === 'running' || stage === 'planning'}>

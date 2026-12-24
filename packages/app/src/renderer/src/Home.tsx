@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentSettings, ChatTurn, Owner } from '@orchestrator/engine';
 import type { ModelGroup, RepoInfo } from '../../preload/index';
+import { Mark } from './Mark';
 import { Working } from './Working';
 import { Waveform } from './Voice';
 
@@ -119,10 +120,7 @@ export function Home({
       {children}
       {chat.length === 0 ? (
         <h1 className="greet">
-          <span className="mark big" aria-hidden>
-            <i className="dot claude" />
-            <i className="dot agy" />
-          </span>
+          <Mark size={36} />
           {greeting()}
         </h1>
       ) : (
