@@ -41,6 +41,7 @@
       "package.json"
     ],
     "mac": {
+      "icon": "assets/icon.png",
       "target": [
         {
           "target": "dmg",

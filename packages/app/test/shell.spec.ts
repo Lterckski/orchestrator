@@ -38,3 +38,10 @@ test('explains a repo with uncommitted changes', async () => {
   await expect(page.getByTestId('repo-status')).toContainText('uncommitted changes');
   await app.close();
 });
+
+test('shows the Cadre mark in the header and the greeting', async () => {
+  const { app, page } = await launch(repo());
+  await expect(page.locator('.bar svg.mark')).toBeVisible();
+  await expect(page.locator('.greet svg.mark')).toBeVisible();
+  await app.close();
+});

@@ -37,7 +37,7 @@ p { text-wrap: pretty; }
 .desk { flex: 1; min-width: 0; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; }
 .bar { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--rule); -webkit-app-region: drag; }
 .bar button, .bar .steps { -webkit-app-region: no-drag; }
-.mark { display: inline-flex; gap: 3px; }
+.mark { flex: none; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; }
 .dot.claude { background: var(--claude); }
 .dot.agy { background: var(--agy); }
@@ -74,8 +74,6 @@ button.primary:hover:not(:disabled) { background: #fff; }
 /* Start screen: greeting, one goal box, quiet pickers under it. */
 .home { position: relative; z-index: 30; width: min(680px, 100%); display: flex; flex-direction: column; gap: 14px; margin-top: -16vh; }
 .greet { display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: 14px; font-family: 'New York', ui-serif, Georgia, serif; font-size: 38px; font-weight: 400; letter-spacing: -0.01em; }
-.mark.big { gap: 5px; }
-.mark.big .dot { width: 13px; height: 13px; }
 .box { background: var(--desk-raised); border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--rule-strong), 0 8px 24px rgba(0, 0, 0, 0.25); padding: 6px 6px 10px; transition: box-shadow 160ms var(--ease); }
 .box:focus-within { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2), 0 8px 24px rgba(0, 0, 0, 0.25); }
 .box textarea { width: 100%; background: none; box-shadow: none; resize: none; padding: 12px 14px 6px; min-height: 76px; }
