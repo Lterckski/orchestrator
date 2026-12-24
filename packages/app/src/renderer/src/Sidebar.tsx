@@ -12,7 +12,8 @@ type Props = {
   /** False while planning or running, so the user can't switch away mid-job. */
   free: boolean;
   onNew: () => void;
-  onOpen: (path: string, isTask: boolean, goal?: string) => void;
+  /** With a goal, reopens its run, or fills the goal in if that run was not saved. */
+  onOpen: (path: string, isTask: boolean, goal?: GoalNote) => void;
 };
 
 /** Left rail: New, search, projects (pinned first) and tasks, each with the goals planned there. */
@@ -40,7 +41,7 @@ export function Sidebar({ current, refresh, free, onNew, onOpen }: Props) {
     const shownGoals = q ? goals.filter((g) => hit(g.goal)) : goals;
     if (q && !hit(label) && shownGoals.length === 0) return null;
     const expanded = q ? shownGoals.length > 0 : (open[path] ?? true);
-    const list = isTask ? [] : all[path] ? shownGoals : shownGoals.slice(0, SHOWN);
+    const list = isTask && goals.length < 2 ? [] : all[path] ? shownGoals : shownGoals.slice(0, SHOWN);
     return (
       <li key={path} className={path === current ? 'here' : ''}>
         <div className="side-row">
@@ -50,7 +51,7 @@ export function Sidebar({ current, refresh, free, onNew, onOpen }: Props) {
             disabled={!free}
             onClick={() => {
               setOpen((o) => ({ ...o, [path]: true }));
-              onOpen(path, isTask);
+              onOpen(path, isTask, isTask ? goals[0] : undefined);
             }}
           >
             <span className="side-name">{label}</span>
@@ -88,7 +89,7 @@ export function Sidebar({ current, refresh, free, onNew, onOpen }: Props) {
                   className="side-goal"
                   disabled={!free}
                   title={`${g.goal}\n${new Date(g.at).toLocaleString()}`}
-                  onClick={() => onOpen(path, isTask, g.goal)}
+                  onClick={() => onOpen(path, isTask, g)}
                 >
                   {g.goal}
                 </button>
