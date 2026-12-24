@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell, type WebContents } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -151,7 +151,7 @@ export function registerEngine(): void {
         planner: o.planner === 'agy' ? 'agy' : 'claude',
         only: o.only === 'claude' || o.only === 'agy' ? o.only : undefined,
         history: historyFrom(o.history),
-        current: o.edit ? planFor(dir, o.edit) : undefined,
+        current: o.edit ? openPlan(dir, o.edit) : undefined,
         signal,
       }).catch((e) => {
         if (signal.aborted) return null; // the user stopped it, so it's not an error
@@ -211,10 +211,10 @@ export function registerEngine(): void {
   };
 
   // Start the approved plan, or run some of its jobs again.
-  const runWith = (e: Electron.IpcMainInvokeEvent, dir: string, run: string, agents: unknown, go: (plan: Plan, opts: Parameters<typeof runAll>[2]) => Promise<Plan>) => {
-    const ui: WebContents = e.sender;
+  const runWith = (dir: string, run: string, agents: unknown, go: (plan: Plan, opts: Parameters<typeof runAll>[2]) => Promise<Plan>) => {
     const id = runKey(dir, run);
-    const send = (channel: string, v: object) => !ui.isDestroyed() && ui.send(channel, { key: id, ...v });
+    // To whichever window is open: on a Mac the first one can be closed and a new one opened while a run goes on.
+    const send = (channel: string, v: object) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send(channel, { key: id, ...v }));
     return wrap(async () => {
       const plan = planFor(dir, run);
       if (running.has(key(dir))) throw new Error('Another run in this project is still going. Start this one when it is done.');
@@ -237,14 +237,14 @@ export function registerEngine(): void {
           }),
       })).finally(() => {
         running.delete(key(dir));
-        send('run:end', { plan }); // a window that was reloaded isn't waiting for this call's answer
+        send('run:end', { plan }); // a window that was reloaded or reopened isn't waiting for this call's answer
         tell('The run is ready to review', plan);
       });
     });
   };
-  ipcMain.handle('run:start', (e, dir: string, run: string, agents: unknown) => runWith(e, dir, run, agents, (plan, opts) => runAll(dir, plan, opts)));
-  ipcMain.handle('run:again', (e, dir: string, run: string, ids: unknown, owner: unknown, agents: unknown) =>
-    runWith(e, dir, run, agents, (plan, opts) => rerunJobs(dir, plan, { ids: Array.isArray(ids) ? ids.map(String) : [], owner: owner ? ownerFrom(owner) : undefined }, opts)),
+  ipcMain.handle('run:start', (_e, dir: string, run: string, agents: unknown) => runWith(dir, run, agents, (plan, opts) => runAll(dir, plan, opts)));
+  ipcMain.handle('run:again', (_e, dir: string, run: string, ids: unknown, owner: unknown, agents: unknown) =>
+    runWith(dir, run, agents, (plan, opts) => rerunJobs(dir, plan, { ids: Array.isArray(ids) ? ids.map(String) : [], owner: owner ? ownerFrom(owner) : undefined }, opts)),
   );
   // Give a job that is on hold to the other agent while the run is going.
   ipcMain.handle('run:hand-over', (_e, dir: string, run: string, id: string, owner: string) => wrap(() => handOver(key(dir), planFor(dir, run), String(id), ownerFrom(owner))));

@@ -23,7 +23,7 @@ async function makePlan(page: Page) {
 }
 
 /** The name of the run that was just planned. */
-const runOf = (page: Page, repo: string) => page.evaluate((dir) => window.orchestrator.listSidebar().then((d) => d.projects.find((p) => p.path === dir)!.goals[0].run!), repo);
+const runOf = (page: Page, repo: string) => page.evaluate((dir) => window.orchestrator.listSidebar().then((d) => d.projects.find((p) => p.path.endsWith(dir))!.goals[0].run!), repo);
 
 test('a plan sent from the renderer is ignored: main runs the plan it made', async () => {
   const { s, app, page } = await open();
