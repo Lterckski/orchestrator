@@ -1,5 +1,6 @@
-import type { Owner } from '@orchestrator/engine';
-import type { Desk, Desks, Mood } from './desks';
+import type { Owner, Plan } from '@orchestrator/engine';
+import type { Desk, Desks, Live, Mood } from './desks';
+import { useElapsed } from './Working';
 
 const NAMES: Record<Owner, string> = { claude: 'Claude Code', agy: 'Antigravity' };
 const SAY: Record<Mood, string> = {
@@ -12,7 +13,7 @@ const SAY: Record<Mood, string> = {
 };
 
 /** One pixel workstation. All motion is CSS on transform/opacity, keyed off data-mood. */
-function Station({ owner, desk }: { owner: Owner; desk: Desk }) {
+function Station({ owner, desk, alone }: { owner: Owner; desk: Desk; alone: boolean }) {
   return (
     <figure className={`station ${owner}`} data-testid={`desk-${owner}`} data-mood={desk.mood}>
       <svg viewBox="0 0 48 32" shapeRendering="crispEdges" aria-hidden>
@@ -84,7 +85,7 @@ function Station({ owner, desk }: { owner: Owner; desk: Desk }) {
           <i className={`dot ${owner}`} aria-hidden /> {NAMES[owner]}
         </span>
         <span className="mood" data-testid={`mood-${owner}`}>
-          {desk.held && desk.mood === 'held' ? `${SAY.held}: ${desk.held}` : SAY[desk.mood]}
+          {desk.held && desk.mood === 'held' ? `${SAY.held}: ${desk.held}` : alone && desk.mood === 'reviewing' ? 'Reviewing its work' : SAY[desk.mood]}
         </span>
         <span className="faint jobs">{desk.on.length ? desk.on.join(' · ') : `${desk.finished} finished`}</span>
       </figcaption>
@@ -92,12 +93,69 @@ function Station({ owner, desk }: { owner: Owner; desk: Desk }) {
   );
 }
 
-/** Live view of both agents at their desks. */
-export function Office({ desks }: { desks: Desks }) {
+const STEP = { done: 'Done', now: 'In progress', next: 'Not started' };
+
+/** One running job under its agent's card: the steps it set itself, then what it is doing and for how long. */
+function LiveJob({ title, live }: { title: string; live: Live }) {
+  const { time } = useElapsed(live.since);
+  const current = live.steps.findIndex((s) => !s.done);
   return (
-    <div className="office" aria-label="Office view">
-      <Station owner="claude" desk={desks.claude} />
-      <Station owner="agy" desk={desks.agy} />
+    <section className="live-job" aria-label={title}>
+      <h3>{title}</h3>
+      {live.steps.length > 0 && (
+        <ol>
+          {live.steps.map((s, i) => {
+            const state = s.done ? 'done' : i === current ? 'now' : 'next';
+            return (
+              <li key={i} className={state}>
+                <svg viewBox="0 0 16 16" role="img" aria-label={STEP[state]}>
+                  {state === 'done' ? <path d="M3.5 8.5l3 3 6-7" /> : <circle cx="8" cy="8" r="6" />}
+                </svg>
+                {s.text}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <p className="live-now">
+        <span className="pixels" aria-hidden>
+          <i />
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="live-action">{live.action}</span> <span className="secs">{time}</span>
+      </p>
+    </section>
+  );
+}
+
+/** An agent's card with its running jobs below it. */
+function Seat({ owner, desk, plan }: { owner: Owner; desk: Desk; plan: Plan }) {
+  const titleOf = (job: string) => {
+    const [id, kind] = job.split(' ');
+    const title = plan.subtasks.find((s) => s.id === id)?.title ?? id;
+    return kind === 'review' ? `Review: ${title}` : kind === 'fix' ? `Fix: ${title}` : title;
+  };
+  return (
+    <div className={`seat ${owner}`}>
+      <Station owner={owner} desk={desk} alone={!!plan.only} />
+      <div className="seat-jobs" data-testid={`live-${owner}`}>
+        {desk.on.map((job) => (
+          <LiveJob key={job} title={titleOf(job)} live={desk.live[job]} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Live view of the agents at their desks: both, or the one the plan uses. */
+export function Office({ desks, plan }: { desks: Desks; plan: Plan }) {
+  return (
+    <div className={`office${plan.only ? ' one' : ''}`} aria-label="Office view">
+      {(['claude', 'agy'] as const).filter((o) => !plan.only || o === plan.only).map((o) => (
+        <Seat key={o} owner={o} desk={desks[o]} plan={plan} />
+      ))}
     </div>
   );
 }

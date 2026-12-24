@@ -19,6 +19,8 @@ export interface ClaudeRun {
   settings?: AgentSettings;
   /** Aborting it stops the run. */
   signal?: AbortSignal;
+  /** Each line of claude's output, as it arrives. */
+  onLine?: (line: string) => void;
 }
 
 export function claudeBin(): string {
@@ -41,7 +43,7 @@ export async function runClaude(run: ClaudeRun): Promise<AgentResult> {
   args.push('--disallowedTools', DENIED_COMMANDS.map((c) => `Bash(${c} *)`).join(','));
 
   const start = new Date().toISOString();
-  const r = await runProcess(run.bin ?? claudeBin(), args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 30 * 60_000, signal: run.signal });
+  const r = await runProcess(run.bin ?? claudeBin(), args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 30 * 60_000, onLine: run.onLine, signal: run.signal });
 
   const { result: parsed, limits, other } = parseStream(r.stdout);
   if (limits) saveLimits(limits);

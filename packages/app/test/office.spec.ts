@@ -42,3 +42,22 @@ test('a capped agent shows on hold while the other keeps working', async () => {
   await expect(page.getByRole('heading', { name: 'Review and merge' })).toBeVisible({ timeout: 20_000 });
   await app.close();
 });
+
+test('under each card, the job shows its steps, its current action and its time while it runs', async () => {
+  const s = setup(two);
+  writeFileSync(join(s.bins, 'steps'), '4'); // both jobs write a step list, then hold for 4s
+  const { app, page } = await run(s);
+  const claude = page.getByTestId('live-claude');
+  await expect(claude.getByRole('listitem')).toHaveText(['Read the code', 'Write t1.txt', 'Check it']);
+  await expect(claude.getByRole('img')).toHaveCount(3);
+  for (const [i, state] of ['Done', 'In progress', 'Not started'].entries()) await expect(claude.getByRole('img').nth(i)).toHaveAccessibleName(state);
+  await expect(claude).toContainText('Running a command');
+  await expect(page.getByTestId('live-agy')).toContainText('Editing notes.md');
+  await expect(claude).toContainText(/[2-9]s/);
+  // The time keeps counting from the job's start when the view changes.
+  await page.getByRole('button', { name: 'Board' }).click();
+  await page.getByRole('button', { name: 'Office' }).click();
+  await expect(claude).toContainText(/[2-9]s/, { timeout: 500 });
+  await expect(page.getByRole('heading', { name: 'Review and merge' })).toBeVisible({ timeout: 20_000 });
+  await app.close();
+});

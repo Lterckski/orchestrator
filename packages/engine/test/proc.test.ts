@@ -40,4 +40,11 @@ describe('runProcess', () => {
     expect(r.stdout.trim()).toBe('hi');
     expect(r.code).toBe(3);
   });
+
+  it('hands over each output line while the program runs, whole even when it arrives in pieces', async () => {
+    const lines: string[] = [];
+    const r = await runProcess('sh', ['-c', "printf 'one\\ntw'; sleep 0.1; printf 'o \\303'; sleep 0.1; printf '\\251\\nend'"], { cwd: '/tmp', onLine: (l) => lines.push(l) });
+    expect(lines).toEqual(['one', 'two é', 'end']);
+    expect(r.stdout).toBe('one\ntwo é\nend');
+  });
 });

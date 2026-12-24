@@ -10,11 +10,11 @@ export interface ProcResult {
 /** How long a program gets to quit by itself before it is killed. */
 const GRACE_MS = 3000;
 
-/** Run a program and collect its output. Never throws: a missing program is code 127. Aborting `signal` stops it. */
+/** Run a program and collect its output. onLine gets each stdout line as it arrives. Never throws: a missing program is code 127. Aborting `signal` stops it. */
 export function runProcess(
   bin: string,
   args: string[],
-  opts: { cwd: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; signal?: AbortSignal },
+  opts: { cwd: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; onLine?: (line: string) => void; signal?: AbortSignal },
 ): Promise<ProcResult> {
   if (opts.signal?.aborted) return Promise.resolve({ code: 1, stdout: '', stderr: '', timedOut: false });
   return new Promise((resolve) => {
@@ -48,7 +48,14 @@ export function runProcess(
       clearTimeout(force);
       opts.signal?.removeEventListener('abort', stop);
     };
-    child.stdout.on('data', (d) => (stdout += d));
+    child.stdout.setEncoding('utf8');
+    let line = '';
+    child.stdout.on('data', (d: string) => {
+      stdout += d;
+      const parts = (line + d).split('\n');
+      line = parts.pop()!;
+      for (const l of parts) opts.onLine?.(l);
+    });
     child.stderr.on('data', (d) => (stderr += d));
     child.on('error', (err: NodeJS.ErrnoException) => {
       settle();
@@ -56,6 +63,7 @@ export function runProcess(
     });
     child.on('close', (code) => {
       settle();
+      if (line) opts.onLine?.(line);
       resolve({ code: code ?? 1, stdout, stderr, timedOut });
     });
   });

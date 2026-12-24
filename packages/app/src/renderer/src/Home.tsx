@@ -67,6 +67,9 @@ type Props = {
   chat: ChatTurn[];
   planner: Owner;
   setPlanner: (o: Owner) => void;
+  /** One agent for everything, or null for both. */
+  only: Owner | null;
+  setOnly: (o: Owner | null) => void;
   children?: ReactNode;
 };
 
@@ -88,6 +91,8 @@ export function Home({
   chat,
   planner,
   setPlanner,
+  only,
+  setOnly,
   children,
 }: Props) {
   const api = window.orchestrator;
@@ -236,33 +241,60 @@ export function Home({
         <div className="agents">
           <Popover
             align="end"
-            ariaLabel={`Plans with ${planner === 'agy' ? 'Antigravity' : 'Claude Code'}`}
+            ariaLabel={`Works with ${only ? `${only === 'agy' ? 'Antigravity' : 'Claude'} only` : 'both agents'}`}
             disabled={planning}
-            label={
-              <>
-                <span className="faint">Plans with</span> <i className={`dot ${planner}`} aria-hidden /> {planner === 'agy' ? 'Antigravity' : 'Claude'}
-              </>
-            }
+            label={only ? `${only === 'agy' ? 'Antigravity' : 'Claude'} only` : 'Both agents'}
           >
             {(close) => (
               <>
-                <p className="menu-title">Who writes the plan</p>
+                <p className="menu-title">Who does the work</p>
                 {(
                   [
-                    ['claude', 'Claude Code'],
-                    ['agy', 'Antigravity'],
+                    [null, 'Both, side by side'],
+                    ['claude', 'Claude only'],
+                    ['agy', 'Antigravity only'],
                   ] as const
                 ).map(([id, name]) => (
-                  <button key={id} role="menuitemradio" aria-checked={planner === id} onClick={() => (setPlanner(id), close())}>
-                    <i className={`dot ${id}`} aria-hidden /> {name}
-                    {planner === id && <Tick />}
+                  <button key={name} role="menuitemradio" aria-checked={only === id} onClick={() => (setOnly(id), close())}>
+                    {id && <i className={`dot ${id}`} aria-hidden />} {name}
+                    {only === id && <Tick />}
                   </button>
                 ))}
-                <p className="menu-foot faint">It reads your project without changing anything, with the model and effort you picked for it.</p>
+                <p className="menu-foot faint">With one agent, it plans, does the jobs and reviews them itself. The other one gets no work.</p>
               </>
             )}
           </Popover>
-          {AGENTS.map((a) => {
+          {!only && (
+            <Popover
+              align="end"
+              ariaLabel={`Plans with ${planner === 'agy' ? 'Antigravity' : 'Claude Code'}`}
+              disabled={planning}
+              label={
+                <>
+                  <span className="faint">Plans with</span> <i className={`dot ${planner}`} aria-hidden /> {planner === 'agy' ? 'Antigravity' : 'Claude'}
+                </>
+              }
+            >
+              {(close) => (
+                <>
+                  <p className="menu-title">Who writes the plan</p>
+                  {(
+                    [
+                      ['claude', 'Claude Code'],
+                      ['agy', 'Antigravity'],
+                    ] as const
+                  ).map(([id, name]) => (
+                    <button key={id} role="menuitemradio" aria-checked={planner === id} onClick={() => (setPlanner(id), close())}>
+                      <i className={`dot ${id}`} aria-hidden /> {name}
+                      {planner === id && <Tick />}
+                    </button>
+                  ))}
+                  <p className="menu-foot faint">It reads your project without changing anything, with the model and effort you picked for it.</p>
+                </>
+              )}
+            </Popover>
+          )}
+          {AGENTS.filter((a) => !only || a.id === only).map((a) => {
             const models = a.id === 'agy' ? (agyModels ?? []) : a.models;
             const pick = choices[a.id] ?? {};
             const save = (next: AgentSettings) => setChoices({ ...choices, [a.id]: next });
