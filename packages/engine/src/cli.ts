@@ -23,7 +23,7 @@ Set CLAUDE_BIN or AGY_BIN if those commands aren't on your PATH.`;
 
 const yes = (a: string) => /^y(es)?$/i.test(a.trim());
 
-function describe(e: EngineEvent): string {
+function describe(e: Exclude<EngineEvent, { type: 'progress' }>): string {
   switch (e.type) {
     case 'agent-start': return `▶ ${e.id}: ${e.agent} ${e.kind === 'task' ? 'started' : e.kind === 'fix' ? 'is fixing review points' : 'is reviewing'}`;
     case 'agent-end': return `■ ${e.id}: ${e.agent} ${e.kind} ${e.outcome}${e.verdict ? ` (${e.verdict})` : ''}`;
@@ -49,7 +49,7 @@ export function report(repo: string, plan: Plan): string {
 function runOptions(io: Io, plan: Plan, opts: EngineOptions): EngineOptions {
   return {
     ...opts,
-    onEvent: (e) => io.print(describe(e)),
+    onEvent: (e) => e.type !== 'progress' && io.print(describe(e)), // live steps are for a UI
     approveMergeBetweenWaves: async (ids) =>
       yes(await io.ask(`Later jobs need ${ids.join(', ')} first. Merge ${ids.length > 1 ? 'them' : 'it'} into ${plan.base} now? (y/n) `)),
   };

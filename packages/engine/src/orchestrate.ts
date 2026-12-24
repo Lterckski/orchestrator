@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
@@ -6,6 +6,7 @@ import { runShell } from './proc.js';
 import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf, tracksStateDir } from './git.js';
 import { nextWave, renderPlanMd, validatePlan, type Owner, type Plan, type Subtask } from './plan.js';
 import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief, type ChatTurn } from './prompts.js';
+import { STEPS_FILE, actionOf, parseSteps, type Step } from './progress.js';
 import type { AgentResult, AgentSettings } from './types.js';
 import { noteGoal } from './projects.js';
 
@@ -13,6 +14,8 @@ export type EngineEvent =
   | { type: 'status'; id: string; status: Subtask['status']; note?: string }
   | { type: 'agent-start'; id: string; agent: Owner; kind: 'task' | 'review' | 'fix' }
   | { type: 'agent-end'; id: string; agent: Owner; kind: 'task' | 'review' | 'fix'; outcome: AgentResult['outcome']; verdict?: 'PASS' | 'CHANGES' }
+  /** What a running agent is doing now, and its step list (empty for reviews, and until the job writes one). */
+  | { type: 'progress'; id: string; agent: Owner; kind: 'task' | 'review' | 'fix'; action: string; steps: Step[] }
   | { type: 'held'; agent: Owner; reason: string }
   | { type: 'message'; text: string };
 
@@ -129,6 +132,15 @@ export function moveJob(repo: string, plan: Plan, id: string, owner: Owner): Pla
   return plan;
 }
 
+/** A job's step list as it stands. Empty when the job hasn't written one. */
+function readSteps(worktree: string): Step[] {
+  try {
+    return parseSteps(readFileSync(join(worktree, STEPS_FILE), 'utf8'));
+  } catch {
+    return [];
+  }
+}
+
 /** Run every wave of an approved plan: jobs in parallel, then cross-review, one fix round. Never merges into the base without asking. */
 export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}): Promise<Plan> {
   const { repo } = await preflight(dir);
@@ -145,11 +157,23 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     emit({ type: 'status', id: s.id, status, note });
   };
 
-  const run = async (agent: Owner, id: string, worktree: string, prompt: string, kind: 'task' | 'review', allowCommand?: string) => {
+  const run = async (agent: Owner, s: Subtask, worktree: string, prompt: string, job: 'task' | 'review' | 'fix') => {
+    const id = job === 'fix' ? `${s.id}-fix` : s.id;
+    const kind = job === 'review' ? 'review' : 'task';
+    const allowCommand = kind === 'task' ? s.doneCheck ?? undefined : undefined;
+    let action = 'Starting';
+    let last = '';
+    const onLine = (line: string) => {
+      action = actionOf(line) ?? action;
+      const e: EngineEvent = { type: 'progress', id: s.id, agent, kind: job, action, steps: job === 'review' ? [] : readSteps(worktree) };
+      const now = JSON.stringify(e);
+      if (now !== last) emit(e);
+      last = now;
+    };
     const r =
       agent === 'agy'
-        ? await runAgy({ id, worktree, prompt, stateDir: state, kind, allowCommand, bin: opts.agyBin, settings: opts.agents?.agy })
-        : await runClaude({ id, worktree, prompt, stateDir: state, kind, allowCommand, bin: opts.claudeBin, settings: opts.agents?.claude });
+        ? await runAgy({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.agyBin, settings: opts.agents?.agy })
+        : await runClaude({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.claudeBin, settings: opts.agents?.claude });
     if (r.outcome === 'cap' && !capped[agent]) {
       capped[agent] = true;
       emit({ type: 'held', agent, reason: `${agent} hit its usage limit. Its jobs that haven't started are on hold; the other side keeps going.` });
@@ -165,6 +189,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
   };
 
   const collectHandoff = (s: Subtask, wt: string) => {
+    rmSync(join(wt, STEPS_FILE), { recursive: true, force: true }); // only for watching: never part of the change
     const from = join(wt, 'HANDOFF.md');
     const to = join(files, 'handoffs', `${s.id}.md`);
     if (existsSync(from)) renameSync(from, to);
@@ -177,7 +202,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     const prompt = reviewPrompt(s, { diff: await diffAgainst(repo, plan.base, jobRef(plan, s.id)), checkResult: check, handoff });
     writeFileSync(join(files, 'reviews', `${s.id}.prompt.md`), prompt);
     emit({ type: 'agent-start', id: s.id, agent: reviewer, kind: 'review' });
-    const r = await run(reviewer, s.id, wt, prompt, 'review');
+    const r = await run(reviewer, s, wt, prompt, 'review');
     const verdict = r.outcome === 'done' ? parseVerdict(r.response) : 'CHANGES';
     writeFileSync(join(files, 'reviews', `${s.id}.md`), r.outcome === 'done' ? r.response : `(review did not finish: ${r.outcome})`);
     emit({ type: 'agent-end', id: s.id, agent: reviewer, kind: 'review', outcome: r.outcome, verdict });
@@ -191,7 +216,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     writeFileSync(join(files, 'tasks', `${s.id}.md`), brief);
     setStatus(s, 'working');
     emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'task' });
-    const r = await run(s.owner, s.id, wt, brief, 'task', s.doneCheck ?? undefined);
+    const r = await run(s.owner, s, wt, brief, 'task');
     emit({ type: 'agent-end', id: s.id, agent: s.owner, kind: 'task', outcome: r.outcome });
     if (r.outcome === 'cap') return setStatus(s, 'held', `${s.owner} usage limit`);
     if (r.outcome === 'failed') return setStatus(s, 'failed', r.denied ? 'it was refused a command it needed' : 'the agent failed; see orchestrator/runs');
@@ -205,7 +230,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
       const fix = fixBrief(s, wt, rv.text);
       writeFileSync(join(files, 'tasks', `${s.id}.fix.md`), fix);
       emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'fix' });
-      const f = await run(s.owner, `${s.id}-fix`, wt, fix, 'task', s.doneCheck ?? undefined);
+      const f = await run(s.owner, s, wt, fix, 'fix');
       emit({ type: 'agent-end', id: s.id, agent: s.owner, kind: 'fix', outcome: f.outcome });
       handoff = collectHandoff(s, wt) || handoff;
       check = await doneCheck(s, wt);
