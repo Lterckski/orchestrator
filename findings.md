@@ -30,3 +30,6 @@
 - A saved plan holds done-checks, which run as shell commands. `openRun` refuses saved runs when `orchestrator/` is tracked by git, so a cloned repo can't bring its own "approved" plan.
 - `mergeApproved` merges into the branch that is checked out, so it now stops if that isn't the branch the run started from.
 - The app checks a chosen folder asynchronously. A goal sent before that finished ran as a task in a new folder. Sending now waits for the check.
+- Agents start in their own process group (so stopping one also stops its children), which means they outlive the app unless it stops them: before the Stop button, quitting Cadre left claude and agy running. Pressing Ctrl+C in the CLI still does.
+- `.working` in `styles.css` styled the "still working" line but also matched job cards and status pills in the working state. It is `p.working` now.
+- App tests share one Electron profile, so saved choices (Board/Office, planner) leak between tests and between two test runs at once. Set what a test needs, and don't run the suite twice in parallel.
