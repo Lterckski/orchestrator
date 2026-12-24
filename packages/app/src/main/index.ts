@@ -33,6 +33,8 @@ ipcMain.handle('repo:choose', async () => {
 registerEngine();
 
 app.whenReady().then(() => {
+  // The packaged app gets its icon from electron-builder; `npm run launch` would show Electron's in the Dock.
+  if (!app.isPackaged) app.dock?.setIcon(join(__dirname, '../../assets/icon.png'));
   // The only permission the window gets is the microphone, for the voice-typing waveform.
   const micOnly = (permission: string, details?: { mediaTypes?: string[] }) =>
     permission === 'media' && (details?.mediaTypes ?? ['audio']).every((t) => t === 'audio');

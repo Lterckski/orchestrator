@@ -16,3 +16,6 @@
 ## 2026-12-15
 - Public name chosen: Cadre. App name, window title, header, Mac appId and README now say Cadre. The repo, the `@orchestrator/*` packages, the `orchestrator` CLI, `window.orchestrator`, the `orchestrator/` run folder and `~/Orchestrator/tasks` keep the old name for now, so open branches merge cleanly and existing runs are still found.
 - Start screen redesign: a greeting, one centered goal box, and under it a "Project or folder" menu (choose a folder, or Just a task) plus a model and effort picker for each agent. No folder picked means the goal runs as a task. Picks are kept in localStorage and reach every claude/agy plan, job and review as `--model` / `--effort` (engine `agentFlags`, which drops any value that isn't a plain name). agy's model list comes from `agy models`, asked only when its picker opens.
+
+## 2026-12-24
+- Logo chosen: Handoff, a C in two pieces. It replaces the two dots in the header and greeting (`Mark.tsx`) and is the Mac app icon (`packages/app/assets/icon.png`, source `icon.svg`). `npm run launch` shows it in the Dock too.
