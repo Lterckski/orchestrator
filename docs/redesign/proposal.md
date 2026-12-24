@@ -36,7 +36,7 @@ How you move:
 - **+ New** (or ⌘N) opens Start for the folder you're in.
 - **Clicking a run** in the sidebar opens its run page at its current stage. That works for a running goal, a plan waiting for approval, a run waiting to merge, or one that's done. Reopening past runs is already being built (journeys.md notes `openRun` in `orchestrate.ts` and `openPast` in `App.tsx`). This design builds on it.
 - **The live run** stays pinned at the top of the sidebar with a pulsing dot. While it runs, you can browse anything else read-only. You can't start a second run in the same project (see Open questions).
-- **The run page header** shows a step row: Plan · Run · Review · Done. Past steps can be clicked to look back read-only (for example the approved plan). You can't move a run backwards.
+- **The run page header** shows a step row: Plan · Run · Review · Done. Past steps can be clicked to look back read-only (for example the approved plan). You can't move a run backwards. A run left unmerged with "Not now" stays at Review (◆ ready to merge), so reopening it lands on the live Review screen and you can still merge.
 - **Setup** takes over the main area only when an agent is missing or signed out. Otherwise it lives in a small Agents panel you open from the meters.
 - The usage meters move from the bottom bar (`Meters.tsx`) to the bottom of the sidebar, one row per agent, so they're always in view and have room for more agents.
 
@@ -148,7 +148,7 @@ The title is the goal, folded to one line, and you click it to see all of it. St
 - Each card shows its files and its **done-check** in monospace with a ✓ icon, never folded away. The done-check is a real shell command that will run (`findings.md`), so you should see it before you approve.
 - Click a card to edit its title, files or check right there, or delete it. **+ Add job** sits at the end of each wave row. Dragging between columns stays, and so does the "Give to…" button for keyboard users.
 - Approve sits top right and stays in view as you scroll. The change box is pinned to the bottom, like a chat input. The edit thread keeps every turn, not just the last one (`editNote` in `App.tsx`).
-- Cancel asks "Discard this plan?" first. The plan is saved, so it stays in the sidebar as "Plan waiting".
+- Cancel asks "Discard this plan?" first. Confirming removes the plan. If you just go elsewhere without cancelling, the plan is saved and stays in the sidebar as "Plan waiting".
 - **Empty:** n/a. A valid plan has 1 to 6 jobs (see Open questions on 1-job plans).
 - **Loading:** while a change is being made, the cards dim and a thin progress line runs across the top. A Stop button cancels the change.
 - **Error:** if a change fails, a line above the box says why and the old plan stays.
@@ -170,7 +170,7 @@ The title is the goal, folded to one line, and you click it to see all of it. St
 ```
 
 - **A progress line at the top:** the wave, jobs done out of the total, and time so far. Today there's no overall progress (audit.md).
-- Card statuses use plain words and say "Antigravity", never "agy". Today the live line is built from raw events, like "claude task ok · PASS" (`App.tsx` `agent-end`).
+- Card statuses use plain words and say "Antigravity", never "agy". Today the live line is built from raw events, like "claude task done" or "agy review failed · FAIL" (`App.tsx` `agent-end`; `outcome` is done, cap or failed, and only reviews carry a verdict).
 - **Click a card** to open a side panel with that job's live output (the agent's own words, newest at the bottom), how long it has taken, and its review once done. It's folded away by default.
 - **Office** keeps the pixel desks (`Office.tsx`, `desks.ts`). It gets the same progress line, and you hover a desk to see its job titles. The desks sit in a row, so a third agent is a third desk.
 - **Stop** asks "Stop the run? Finished jobs stay ready to review." Then the run goes to Review with the unfinished jobs marked "Stopped".
@@ -178,7 +178,7 @@ The title is the goal, folded to one line, and you click it to see all of it. St
 - **Empty:** n/a.
 - **Loading:** cards that are waiting show "Waiting for wave 1". They don't spin.
 - **Error:** a failed card turns red, with one plain line ("Antigravity was refused a command it needed") and **Show log**. Cards that depend on it show "Waiting on: Add retry to login".
-- **Cap hit:** a sticky amber banner under the progress line: "Antigravity is out of quota until 4:10 pm. Its 2 jobs are on hold. Claude keeps going." Held cards dim. In Office, that desk gets the mug and zZ it has today (`desks.ts`). Today's notice doesn't give the refill time (journeys.md, journey 6).
+- **Cap hit:** a sticky amber banner under the progress line: "Antigravity is out of quota until 4:10 pm. Its 2 jobs are on hold. Claude keeps going." Held cards dim. In Office, that desk gets the mug and zZ it has today (`Office.tsx`, `styles.css`; `desks.ts` only sets the held mood). Today's notice doesn't give the refill time (journeys.md, journey 6).
 
 ### C4. The wave question (between waves)
 
@@ -252,7 +252,7 @@ The title is the goal, folded to one line, and you click it to see all of it. St
 - Job titles, not ids (today: "Merged t1, t2", `App.tsx`). A short summary: files, lines and time.
 - The exact push command with Copy, so "Push from your own Terminal" comes with the line to type.
 - Show in Finder for every run, not just tasks (`App.tsx`). Open in Terminal opens Terminal.app in that folder and runs nothing.
-- **Nothing merged:** "Nothing was merged. The work stays on its branches. Open this run from the sidebar any time."
+- **Nothing merged:** only after "Discard unmerged work" from the sidebar menu: "Nothing was merged. Its branches were removed." (✕ nothing merged). "Not now" never lands here; that run stays at Review as ◆ ready to merge.
 - **Task folder:** "Your files are in ~/Orchestrator/tasks/…" with a list of the files made.
 - **Loading, error, cap hit:** n/a.
 
@@ -284,6 +284,7 @@ The title is the goal, folded to one line, and you click it to see all of it. St
 - **Empty:** "No goals yet. Start one with + New."
 - **Loading:** grey rows while the list loads.
 - **Error:** "Couldn't read your projects" with Try again.
+- **Cap hit:** that agent's meter row turns red with its refill time, and runs waiting on it show ‖ On hold. Clicking one opens its run page with the cap banner.
 
 ## 3. Key interactions
 
@@ -330,8 +331,9 @@ The mark's first piece stays `--claude` orange and the second stays `--text`. It
 
 ### Type
 
-- **UI:** the system font (SF Pro), as today (`styles.css`). Sizes: 13 px body, 12 px labels, 15 px card titles, 22 px screen titles, 28 px greeting. Weights 400 and 600 only.
-- **Greeting and done headline:** a serif for warmth, like Claude's app greeting. Use the Mac's New York (`ui-serif`), so no font file is needed.
+- **UI:** the system font (SF Pro), as today (`styles.css`). Sizes: 13 px body, 12 px labels, 15 px card titles, 22 px screen titles. Weights 400 and 600 only.
+- **Greeting:** already New York serif at 38 px (`.greet` in `styles.css`). Keep it as is.
+- **Done headline (new):** the same New York serif (`ui-serif`), so no font file is needed.
 - **Code, files, checks, diffs:** `ui-monospace` (SF Mono), 12 px, line height 1.5.
 - Tabular numbers for timers, % and line counts, so they don't jiggle.
 
@@ -403,7 +405,7 @@ The mark's first piece stays `--claude` orange and the second stays `--text`. It
 | Change | Why |
 |---|---|
 | The handoff arc animation | Gives Cadre its own character from the mark. |
-| Serif greeting and done headline | Warmth, like Claude's app. |
+| Serif done headline (the greeting already has it) | Warmth, like Claude's app. |
 | Example goal chips | Helps the very first goal. |
 | Low-quota hint on the plan with "Move jobs" | Prevents a cap before it happens. |
 | Foldable sidebar (⌘\\) | More room for diffs. |
@@ -422,7 +424,7 @@ Only the owner can decide these. My suggested answer comes after each one.
 4. **Can a run use one agent when the other is missing or capped?** Suggested: setup still needs both the first time. After that, allow giving jobs to the agent with quota left, marked "Self-reviewed".
 5. **Board or Office by default?** Suggested: Board, with Office one click (⌘2) away and remembered.
 6. **How deep should the diff go?** Suggested: a read-only unified diff per file in the app, plus "Show branch in Finder". No commenting on lines for now.
-7. **Should the greeting use a serif (New York)?** Suggested: yes, only the greeting and the done headline.
+7. **Should the done headline use the greeting's serif (New York)?** Suggested: yes, and nowhere else.
 8. **Are agent colour slots 3 to 6 (violet, teal, sand, rose) acceptable?** Suggested: yes as placeholders. Pick each one for real when that agent is added.
 9. **Keep "$ at list price" at all?** Suggested: keep it, but only in the Agents panel.
 10. **Light theme?** Suggested: dark only for this redesign. The tokens above make light easy to add later.
