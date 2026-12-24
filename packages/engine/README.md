@@ -35,7 +35,7 @@ Set `CLAUDE_BIN` or `AGY_BIN` if those commands aren't on your PATH.
 import { makePlan, runAll, mergeApproved } from '@orchestrator/engine';
 
 const plan = await makePlan(repo, goal);            // show it, wait for a yes
-await runAll(repo, plan, { onEvent: console.log }); // live events for a UI
+await runAll(repo, plan, { onEvent: console.log }); // live events for a UI, with each job's steps and current action
 await mergeApproved(repo, plan, ['t1', 't2']);       // after a second yes
 ```
 
