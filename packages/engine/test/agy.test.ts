@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { runAgy, agyModels, groupModels } from '../src/agy.js';
+import { runAgy, agySettings, agyModels, groupModels } from '../src/agy.js';
 import { readLedger } from '../src/ledger.js';
 import { fakeBin, tempDir } from './fakes.js';
 
@@ -53,6 +53,10 @@ describe('runAgy', () => {
     await runAgy({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin, allowCommand: 'python3 hello.py | grep -qi hello' });
     const piped = JSON.parse(args()[args().indexOf('--settings') + 1]);
     expect(piped.permissions.allow).toEqual(expect.arrayContaining(['command(python3)', 'command(grep)']));
+  });
+
+  it('allows sort and the other read-only filters agy pipes listings into', () => {
+    expect(JSON.parse(agySettings('review')).permissions.allow).toEqual(expect.arrayContaining(['command(find)', 'command(sort)', 'command(uniq)']));
   });
 
   it('reports the Google usage cap as cap', async () => {

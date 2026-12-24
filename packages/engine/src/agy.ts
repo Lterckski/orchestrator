@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { runProcess } from './proc.js';
 import { appendLedger } from './ledger.js';
-import { CAP_PATTERN, DENIED_COMMANDS, agentFlags, checkPrograms, type AgentResult, type AgentSettings } from './types.js';
+import { CAP_PATTERN, DENIED_COMMANDS, READ_ONLY, agentFlags, checkPrograms, type AgentResult, type AgentSettings } from './types.js';
 
 export interface AgyRun {
   id: string;
@@ -18,8 +18,6 @@ export interface AgyRun {
   /** Model and effort the user picked for agy. */
   settings?: AgentSettings;
 }
-
-const READ_ONLY = ['ls', 'cat', 'head', 'tail', 'grep', 'find', 'wc', 'pwd'];
 
 export function agyBin(): string {
   return process.env.AGY_BIN || 'agy';
