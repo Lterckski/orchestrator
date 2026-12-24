@@ -178,7 +178,8 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     writeFileSync(join(files, 'reviews', `${s.id}.prompt.md`), prompt);
     emit({ type: 'agent-start', id: s.id, agent: reviewer, kind: 'review' });
     const r = await run(reviewer, s.id, wt, prompt, 'review');
-    const verdict = r.outcome === 'done' ? parseVerdict(r.response) : 'CHANGES';
+    // No answer is no verdict: there is nothing to fix, and it must not look like a pass.
+    const verdict = r.outcome === 'done' ? parseVerdict(r.response) : undefined;
     writeFileSync(join(files, 'reviews', `${s.id}.md`), r.outcome === 'done' ? r.response : `(review did not finish: ${r.outcome})`);
     emit({ type: 'agent-end', id: s.id, agent: reviewer, kind: 'review', outcome: r.outcome, verdict });
     return { verdict, reviewer, text: r.response };
@@ -211,7 +212,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
       check = await doneCheck(s, wt);
       if (await commitAll(wt, `${s.id}: fixes from review`)) rv = await review(s, wt, check, handoff);
     }
-    setStatus(s, 'reviewed', `${rv.reviewer} review: ${rv.verdict}; check: ${check.split('\n')[0]}`);
+    setStatus(s, 'reviewed', `${rv.reviewer} review${rv.verdict ? `: ${rv.verdict}` : ' did not finish'}; check: ${check.split('\n')[0]}`);
   };
 
   for (;;) {

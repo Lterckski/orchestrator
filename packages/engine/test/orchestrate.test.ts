@@ -119,6 +119,28 @@ describe('orchestrate', () => {
     expect(readFileSync(join(bins, 'claude.done'), 'utf8').trim().split('\n').sort()).toEqual(['t1', 't4']);
   });
 
+  it('runs a failed job again on resume, so the jobs waiting on it can run too', async () => {
+    const { repo, bins, opts } = setup([...two, { id: 't3', title: 'three', owner: 'claude', files: ['t3.txt'], dependsOn: ['t1', 't2'], doneCheck: null }]);
+    writeFileSync(join(bins, 'agy.refused'), '');
+    const auto = { ...opts, approveMergeBetweenWaves: async () => true };
+    const first = await runAll(repo, await makePlan(repo, 'g', opts), auto);
+    expect(first.subtasks.map((s) => s.status)).toEqual(['merged', 'failed', 'held']);
+    rmSync(join(bins, 'agy.refused'));
+    const plan = await resumeHeld(repo, loadPlan(repo), auto);
+    expect(plan.subtasks.map((s) => s.status)).toEqual(['merged', 'merged', 'reviewed']);
+    expect(plan.subtasks[1].note).not.toMatch(/refused/);
+  });
+
+  it('says so when a review did not finish, instead of asking for a fix with no points in it', async () => {
+    const { repo, bins, opts } = setup(two);
+    writeFileSync(join(bins, 'agy.refused'), '');
+    const events: EngineEvent[] = [];
+    const plan = await runAll(repo, await makePlan(repo, 'g', opts), { ...opts, onEvent: (e) => events.push(e) });
+    expect(plan.subtasks[0]).toMatchObject({ status: 'reviewed', note: 'agy review did not finish; check: pass' });
+    expect(events.some((e) => e.type === 'agent-start' && e.kind === 'fix')).toBe(false);
+    expect(events.find((e) => e.type === 'agent-end' && e.kind === 'review')).not.toHaveProperty('verdict', 'CHANGES');
+  });
+
   it('stops between waves when the user says no to the merge', async () => {
     const { repo, opts } = setup([two[0], { id: 't2', title: 'two', owner: 'agy', files: ['t2.txt'], dependsOn: ['t1'], doneCheck: null }]);
     const plan = await runAll(repo, await makePlan(repo, 'g', opts), { ...opts, approveMergeBetweenWaves: async () => false });
