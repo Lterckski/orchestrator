@@ -7,11 +7,11 @@ export interface ProcResult {
   timedOut: boolean;
 }
 
-/** Run a program and collect its output. Never throws: a missing program is code 127. */
+/** Run a program and collect its output. onLine gets each stdout line as it arrives. Never throws: a missing program is code 127. */
 export function runProcess(
   bin: string,
   args: string[],
-  opts: { cwd: string; timeoutMs?: number; env?: NodeJS.ProcessEnv },
+  opts: { cwd: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; onLine?: (line: string) => void },
 ): Promise<ProcResult> {
   return new Promise((resolve) => {
     let stdout = '';
@@ -30,7 +30,14 @@ export function runProcess(
           }
         }, opts.timeoutMs)
       : undefined;
-    child.stdout.on('data', (d) => (stdout += d));
+    child.stdout.setEncoding('utf8');
+    let line = '';
+    child.stdout.on('data', (d: string) => {
+      stdout += d;
+      const parts = (line + d).split('\n');
+      line = parts.pop()!;
+      for (const l of parts) opts.onLine?.(l);
+    });
     child.stderr.on('data', (d) => (stderr += d));
     child.on('error', (err: NodeJS.ErrnoException) => {
       if (timer) clearTimeout(timer);
@@ -38,6 +45,7 @@ export function runProcess(
     });
     child.on('close', (code) => {
       if (timer) clearTimeout(timer);
+      if (line) opts.onLine?.(line);
       resolve({ code: code ?? 1, stdout, stderr, timedOut });
     });
   });
