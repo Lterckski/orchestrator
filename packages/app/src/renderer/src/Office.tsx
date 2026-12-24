@@ -1,5 +1,6 @@
-import type { Owner } from '@orchestrator/engine';
-import type { Desk, Desks, Mood } from './desks';
+import type { Owner, Plan } from '@orchestrator/engine';
+import type { Desk, Desks, Live, Mood } from './desks';
+import { useElapsed } from './Working';
 
 const NAMES: Record<Owner, string> = { claude: 'Claude Code', agy: 'Antigravity' };
 const SAY: Record<Mood, string> = {
@@ -92,12 +93,68 @@ function Station({ owner, desk }: { owner: Owner; desk: Desk }) {
   );
 }
 
+const STEP = { done: 'Done', now: 'In progress', next: 'Not started' };
+
+/** One running job under its agent's card: the steps it set itself, then what it is doing and for how long. */
+function LiveJob({ title, live }: { title: string; live: Live }) {
+  const { time } = useElapsed(live.since);
+  const current = live.steps.findIndex((s) => !s.done);
+  return (
+    <section className="live-job" aria-label={title}>
+      <h3>{title}</h3>
+      {live.steps.length > 0 && (
+        <ol>
+          {live.steps.map((s, i) => {
+            const state = s.done ? 'done' : i === current ? 'now' : 'next';
+            return (
+              <li key={i} className={state}>
+                <svg viewBox="0 0 16 16" role="img" aria-label={STEP[state]}>
+                  {state === 'done' ? <path d="M3.5 8.5l3 3 6-7" /> : <circle cx="8" cy="8" r="6" />}
+                </svg>
+                {s.text}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <p className="live-now">
+        <span className="pixels" aria-hidden>
+          <i />
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="live-action">{live.action}</span> <span className="secs">{time}</span>
+      </p>
+    </section>
+  );
+}
+
+/** An agent's card with its running jobs below it. */
+function Seat({ owner, desk, plan }: { owner: Owner; desk: Desk; plan: Plan }) {
+  const titleOf = (job: string) => {
+    const [id, kind] = job.split(' ');
+    const title = plan.subtasks.find((s) => s.id === id)?.title ?? id;
+    return kind === 'review' ? `Review: ${title}` : kind === 'fix' ? `Fix: ${title}` : title;
+  };
+  return (
+    <div className={`seat ${owner}`}>
+      <Station owner={owner} desk={desk} />
+      <div className="seat-jobs" data-testid={`live-${owner}`}>
+        {desk.on.map((job) => (
+          <LiveJob key={job} title={titleOf(job)} live={desk.live[job]} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Live view of both agents at their desks. */
-export function Office({ desks }: { desks: Desks }) {
+export function Office({ desks, plan }: { desks: Desks; plan: Plan }) {
   return (
     <div className="office" aria-label="Office view">
-      <Station owner="claude" desk={desks.claude} />
-      <Station owner="agy" desk={desks.agy} />
+      <Seat owner="claude" desk={desks.claude} plan={plan} />
+      <Seat owner="agy" desk={desks.agy} plan={plan} />
     </div>
   );
 }
