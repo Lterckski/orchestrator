@@ -13,14 +13,17 @@ bins=$(dirname "$0")
 [ "$1" = usage ] && { cat "$bins/${name}.usage" 2>/dev/null || echo '{}'; exit 0; }
 prompt="$2"
 id=$(printf '%s' "$prompt" | sed -n 's/^Task \\(t[0-9]*\\):.*/\\1/p' | head -1)
+refused() { [ -f "$bins/${name}.refused" ] && { echo 'auto-denied' >&2; printf '%s' '${wrap('')}'; exit 0; }; }
 case "$*" in
   *"${planFlag}"*)
     if printf '%s' "$prompt" | grep -q 'You are planning'; then [ -f "$bins/plan.delay" ] && sleep "$(cat "$bins/plan.delay")"; cat "$bins/plan.response"; exit 0; fi
+    refused
     n=$(cat "$bins/${name}.reviews" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$bins/${name}.reviews"
     v=PASS; [ -f "$bins/${name}.changes-once" ] && [ $n = 1 ] && v=CHANGES
     printf '%s' '${wrap('VERDICT: VV')}' | sed "s/VV/$v/"; exit 0;;
 esac
 [ -f "$bins/${name}.cap" ] && { echo "RESOURCE_EXHAUSTED: quota" >&2; exit 1; }
+refused
 touch "$bins/started.$id"
 # Barrier: wait (up to 5s) until N jobs have started, to prove they run side by side.
 want=$(cat "$bins/barrier" 2>/dev/null || echo 1); i=0

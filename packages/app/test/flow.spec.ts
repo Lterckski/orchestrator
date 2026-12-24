@@ -70,8 +70,22 @@ test('jobs held by a usage limit can be resumed from the review screen', async (
   await expect(page.getByTestId('review-t2')).toHaveCount(0);
 
   rmSync(join(s.bins, 'agy.cap'));
-  await page.getByRole('button', { name: 'Resume held jobs' }).click();
+  await page.getByRole('button', { name: 'Run unfinished jobs again' }).click();
   await expect(page.getByTestId('review-t2')).toContainText('claude review: PASS', { timeout: 20_000 });
-  await expect(page.getByRole('button', { name: 'Resume held jobs' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Run unfinished jobs again' })).toHaveCount(0);
+  await app.close();
+});
+
+test('a failed job can be run again from the review screen, with the job that waits for it', async () => {
+  const s = setup([two[1], { id: 't3', title: 'three', owner: 'claude', files: ['t3.txt'], dependsOn: ['t2'], doneCheck: null }]);
+  writeFileSync(join(s.bins, 'agy.refused'), '');
+  const { app, page } = await launch(s);
+  await page.getByRole('button', { name: 'Approve and start' }).click();
+  await expect(page.getByText('t2 two: failed (it was refused a command it needed)')).toBeVisible({ timeout: 20_000 });
+
+  rmSync(join(s.bins, 'agy.refused'));
+  await page.getByRole('button', { name: 'Run unfinished jobs again' }).click();
+  await page.getByRole('button', { name: 'Merge and continue' }).click({ timeout: 20_000 });
+  await expect(page.getByTestId('review-t3')).toContainText('agy review: PASS', { timeout: 20_000 });
   await app.close();
 });

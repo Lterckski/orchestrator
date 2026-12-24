@@ -16,7 +16,7 @@ export interface Io {
 const USAGE = `Usage:
   orchestrator start "<goal>"   plan the goal, ask you, run Claude and agy side by side, ask before merging
   orchestrator status           show the current plan and run totals
-  orchestrator resume           run the jobs a usage limit put on hold, once your usage has refilled
+  orchestrator resume           run the jobs that failed or are on hold again (after a usage limit, wait until it refills)
 
 Run it from inside a git repo with everything committed.
 Set CLAUDE_BIN or AGY_BIN if those commands aren't on your PATH.`;
@@ -83,9 +83,9 @@ export async function main(argv: string[], io: Io, opts: EngineOptions = {}, cwd
     }
     if (cmd === 'resume') {
       const plan = loadPlan(cwd);
-      const held = plan.subtasks.filter((s) => s.status === 'held').map((s) => s.id);
+      const held = plan.subtasks.filter((s) => s.status === 'held' || s.status === 'failed').map((s) => s.id);
       if (!held.length) {
-        io.print('Nothing is on hold.');
+        io.print('Nothing is on hold or failed.');
         return 0;
       }
       io.print(`Resuming ${held.join(', ')}...`);

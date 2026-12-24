@@ -232,11 +232,11 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
   return plan;
 }
 
-/** Run the held subtasks again, from scratch, once usage has refilled. Finished work is left alone. */
+/** Run the held and failed subtasks again, from scratch. Jobs waiting on a failed one can't start without it. Finished work is left alone. */
 export async function resumeHeld(dir: string, plan: Plan, opts: EngineOptions = {}): Promise<Plan> {
   const { repo } = await preflight(dir);
   for (const s of plan.subtasks) {
-    if (s.status !== 'held') continue;
+    if (s.status !== 'held' && s.status !== 'failed') continue;
     await discardWorktree(repo, jobRef(plan, s.id));
     s.status = 'planned';
     delete s.note;

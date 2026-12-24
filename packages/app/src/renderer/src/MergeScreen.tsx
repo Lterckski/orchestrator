@@ -15,7 +15,7 @@ export function MergeScreen({ repo, plan, onMerge, onResume, past }: Props) {
   const ready = plan.subtasks.filter((s) => s.status === 'reviewed');
   const reviewed = plan.subtasks.filter((s) => s.status === 'reviewed' || s.status === 'merged');
   const rest = plan.subtasks.filter((s) => !reviewed.includes(s));
-  const held = rest.some((s) => s.status === 'held');
+  const unfinished = rest.some((s) => s.status === 'held' || s.status === 'failed');
   const [picked, setPicked] = useState<string[]>(ready.filter((s) => / PASS/.test(s.note ?? '')).map((s) => s.id));
   const [reviews, setReviews] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -49,9 +49,9 @@ export function MergeScreen({ repo, plan, onMerge, onResume, past }: Props) {
           </p>
         </div>
         <div className="actions">
-          {held && (
-            <button onClick={onResume} disabled={busy} title="Runs the jobs on hold again from the start. Use it once the meter shows usage has refilled.">
-              Resume held jobs
+          {unfinished && (
+            <button onClick={onResume} disabled={busy} title="Runs the failed and held jobs again from the start. After a usage limit, wait until the meter shows it has refilled.">
+              Run unfinished jobs again
             </button>
           )}
           {past ? (
