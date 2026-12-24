@@ -16,7 +16,7 @@ const STATUS: Record<Subtask['status'], string> = {
 };
 
 /**
- * The two lanes side by side. A review is shown in the other side's colour: work crosses over.
+ * The two lanes side by side, or one when the plan uses one agent. A review is shown in the other side's colour: work crosses over.
  * With onMove (the Plan screen), a job card can be dragged to the other lane, or moved with its button.
  */
 export function Lanes({
@@ -39,8 +39,8 @@ export function Lanes({
     if (id && plan.subtasks.find((s) => s.id === id)?.owner !== owner) onMove?.(id, owner);
   };
   return (
-    <div className="lanes">
-      {LANES.map(({ owner, label }) => {
+    <div className={`lanes${plan.only ? ' one' : ''}`}>
+      {LANES.filter((l) => !plan.only || l.owner === plan.only).map(({ owner, label }) => {
         const jobs = plan.subtasks.filter((s) => s.owner === owner);
         return (
           <section
@@ -85,7 +85,7 @@ export function Lanes({
                     <p className="meta">
                       Files: <code>{s.files.join(', ')}</code>
                     </p>
-                    <p className="meta">Done when: {s.doneCheck ? <code>{s.doneCheck}</code> : 'the other side approves it'}</p>
+                    <p className="meta">Done when: {s.doneCheck ? <code>{s.doneCheck}</code> : plan.only ? 'the review approves it' : 'the other side approves it'}</p>
                     {onMove && (
                       <button className="link move" onClick={() => onMove(s.id, owner === 'claude' ? 'agy' : 'claude')}>
                         Give to {owner === 'claude' ? 'Antigravity' : 'Claude Code'}

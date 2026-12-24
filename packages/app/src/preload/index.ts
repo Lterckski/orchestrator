@@ -9,7 +9,7 @@ export type SidebarData = {
   tasks: { path: string; goals: GoalNote[] }[];
 };
 export type Agents = Partial<Record<Owner, AgentSettings>>;
-export type AskOpts = { agents: Agents; planner: Owner; history: ChatTurn[]; edit?: boolean };
+export type AskOpts = { agents: Agents; planner: Owner; only?: Owner; history: ChatTurn[]; edit?: boolean };
 /** One model and, when its name carries the effort (gemini-4-neon-high), the efforts it comes in. */
 export type ModelGroup = { model: string; efforts: string[] };
 export type RepoInfo = { repo: string; base: string; baseSha: string };
