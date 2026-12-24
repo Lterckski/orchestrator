@@ -19,7 +19,7 @@ case "$*" in
     if printf '%s' "$prompt" | grep -q 'You are planning'; then [ -f "$bins/plan.delay" ] && sleep "$(cat "$bins/plan.delay")"; cat "$bins/plan.response"; exit 0; fi
     refused
     n=$(cat "$bins/${name}.reviews" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$bins/${name}.reviews"
-    v=PASS; [ -f "$bins/${name}.changes-once" ] && [ $n = 1 ] && v=CHANGES
+    v=PASS; [ -f "$bins/${name}.changes" ] && v=CHANGES; [ -f "$bins/${name}.changes-once" ] && [ $n = 1 ] && v=CHANGES
     printf '%s' '${wrap('VERDICT: VV')}' | sed "s/VV/$v/"; exit 0;;
 esac
 [ -f "$bins/${name}.cap" ] && { echo "RESOURCE_EXHAUSTED: quota" >&2; exit 1; }

@@ -59,12 +59,12 @@ export function extractJson(text: string): unknown {
 export function taskBrief(s: Subtask, worktree: string): string {
   return `You are working in this folder only: ${worktree}
 Task ${s.id}: ${s.title}
-Files you may change: ${s.files.join(', ')}
+Files you may change: ${s.files.join(', ') || 'only the ones this task needs'}
 Done when: ${s.doneCheck ? `\`${s.doneCheck}\` passes` : 'a reviewer can confirm the task is complete'}
 
 Rules:
 - Follow CLAUDE.md or AGENTS.md in this folder if present.
-- Change only the files listed above (and ${STEPS_FILE} and HANDOFF.md, see below), and only inside this folder.
+- Change only ${s.files.length ? 'the files listed above' : 'the files this task needs'} (and ${STEPS_FILE} and HANDOFF.md, see below), and only inside this folder.
 - Commands: you may run read-only ones (${READ_ONLY.join(', ')})${s.doneCheck ? ` and \`${s.doneCheck}\`` : ''}. Any other command, also inside a pipe, is refused and ends your job, so don't try git, rm, curl, wget, sudo or installs. Do not commit or push.
 - Do the work yourself. Do not start other agents or sessions.
 - Stop when the task is done${s.doneCheck ? ` and \`${s.doneCheck}\` passes` : ''}. Do not add features that were not asked for.
@@ -77,7 +77,7 @@ Last step: write HANDOFF.md in this folder with three short sections: what you d
 /** Cross-review prompt. The reviewer runs read-only. */
 export function reviewPrompt(s: Subtask, r: { diff: string; checkResult: string; handoff: string }): string {
   return `Review this change for task ${s.id}: ${s.title}
-Files it was allowed to change: ${s.files.join(', ')}
+Files it was allowed to change: ${s.files.join(', ') || 'any it needs for the task'}
 Done-check result: ${r.checkResult}
 
 <handoff>

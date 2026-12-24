@@ -12,6 +12,10 @@ export interface Subtask {
   doneCheck: string | null;
   status: Status;
   note?: string;
+  /** The merge commit, once merged. */
+  commit?: string;
+  /** Another fix or review of work that was already reviewed. If it is cut off, the job goes back to reviewed and to this owner. */
+  fixing?: Owner;
 }
 
 export interface Plan {
@@ -23,7 +27,11 @@ export interface Plan {
   base: string;
   baseSha: string;
   subtasks: Subtask[];
+  /** How long its runs took so far, without the time spent waiting for the user. */
+  tookMs?: number;
 }
+
+export const MAX_JOBS = 6;
 
 const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
@@ -33,7 +41,7 @@ export function validatePlan(raw: unknown, at: { base: string; baseSha: string; 
   const r = raw as { goal?: unknown; subtasks?: unknown };
   if (!r || typeof r !== 'object' || !Array.isArray(r.subtasks)) return { errors: ['The plan has no list of subtasks.'] };
   const list = r.subtasks as Record<string, unknown>[];
-  if (list.length < 2 || list.length > 6) errors.push(`A plan needs 2 to 6 subtasks; this one has ${list.length}.`);
+  if (list.length < 2 || list.length > MAX_JOBS) errors.push(`A plan needs 2 to 6 subtasks; this one has ${list.length}.`);
 
   const ids = new Set<string>();
   const subtasks: Subtask[] = [];
@@ -55,7 +63,15 @@ export function validatePlan(raw: unknown, at: { base: string; baseSha: string; 
   }
   for (const s of subtasks) for (const d of s.dependsOn) if (!ids.has(d)) errors.push(`${s.id}: unknown dependency ${d}`);
 
-  // Subtasks with no dependency path between them may run at once, so they must not share files.
+  errors.push(...clashes(subtasks));
+
+  if (errors.length) return { errors };
+  return { plan: { goal: String(r.goal ?? ''), base: at.base, baseSha: at.baseSha, subtasks, ...(at.only && { only: at.only }) }, errors };
+}
+
+/** Subtasks with no dependency path between them may run at once, so they must not share files. */
+export function clashes(subtasks: Subtask[]): string[] {
+  const errors: string[] = [];
   const reaches = (from: string, to: string, seen = new Set<string>()): boolean => {
     if (seen.has(from)) return false;
     seen.add(from);
@@ -68,9 +84,33 @@ export function validatePlan(raw: unknown, at: { base: string; baseSha: string; 
       if (reaches(a.id, b.id) || reaches(b.id, a.id)) continue;
       for (const f of a.files) if (b.files.includes(f)) errors.push(`${a.id} and ${b.id} both change ${f} but could run at the same time.`);
     }
+  return errors;
+}
 
-  if (errors.length) return { errors };
-  return { plan: { goal: String(r.goal ?? ''), base: at.base, baseSha: at.baseSha, subtasks, ...(at.only && { only: at.only }) }, errors };
+/** Jobs grouped by when they can start: the first wave waits for nothing, the next one for merges from the waves before it. */
+export function waves<T extends Pick<Subtask, 'id' | 'dependsOn'>>(subtasks: T[]): T[][] {
+  const out: T[][] = [];
+  const placed = new Set<string>();
+  let rest = subtasks;
+  while (rest.length) {
+    const ready = rest.filter((s) => s.dependsOn.every((d) => placed.has(d)));
+    const wave = ready.length ? ready : rest; // jobs that wait for each other can't be ordered
+    out.push(wave);
+    wave.forEach((s) => placed.add(s.id));
+    rest = rest.filter((s) => !wave.includes(s));
+  }
+  return out;
+}
+
+export type RunStatus = 'plan' | 'running' | 'ready' | 'hold' | 'merged';
+
+/** A whole run in one word, for a list of runs. */
+export function runStatus(plan: Plan): RunStatus {
+  const has = (...st: Status[]) => plan.subtasks.some((s) => st.includes(s.status));
+  if (plan.subtasks.every((s) => s.status === 'planned')) return 'plan';
+  if (has('working', 'planned')) return 'running';
+  if (has('reviewed')) return 'ready';
+  return has('held', 'failed') ? 'hold' : 'merged';
 }
 
 /** Subtasks that can start now: planned, with every dependency merged. */

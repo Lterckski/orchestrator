@@ -50,6 +50,12 @@ export function noteGoal(repo: string, goal: string, run?: string): void {
   appendFileSync(join(state, 'goals.jsonl'), JSON.stringify({ at: new Date().toISOString(), goal, run }) + '\n');
 }
 
+/** Take a run out of the list of goals. */
+export function forgetGoal(repo: string, run: string): void {
+  const kept = readGoals(repo).filter((g) => g.run !== run).reverse();
+  writeFileSync(join(stateDirOf(repo), 'goals.jsonl'), kept.map((g) => JSON.stringify(g) + '\n').join(''));
+}
+
 export function readGoals(repo: string): GoalNote[] {
   const f = join(stateDirOf(repo), 'goals.jsonl');
   if (!existsSync(f)) return [];
