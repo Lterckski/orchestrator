@@ -279,6 +279,8 @@ textarea:focus-visible { outline: none; }
 .goal-text + .working { margin-top: 14px; }
 .summary { margin: 10px 0 0 !important; }
 .stage-head .actions { padding-top: 18px; }
+.stage-head.stacked { flex-direction: column; align-items: flex-start; gap: 16px; }
+.stage-head.stacked .actions { padding-top: 0; }
 
 .lanes { gap: 20px; }
 .lane { border-radius: var(--r-lg); padding: 14px; gap: 10px; background: linear-gradient(180deg, var(--desk-raised), var(--desk) 120px); }

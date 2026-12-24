@@ -1,9 +1,9 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage, AgentCheck, AgentSettings, Owner, ImportedProject, ChatTurn, PlanOrReply } from '@orchestrator/engine';
+import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage, AgentCheck, AgentSettings, Owner, ImportedProject, ChatTurn, PlanOrReply, GoalNote } from '@orchestrator/engine';
 
+export type { GoalNote };
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export type Usage = { agy: QuotaBucket[]; claude: ClaudeUsage | null; claudeQuota: QuotaBucket[] };
-export type GoalNote = { at: string; goal: string };
 export type SidebarData = {
   projects: { path: string; pinned: boolean; lastUsed: number; goals: GoalNote[] }[];
   tasks: { path: string; goals: GoalNote[] }[];
@@ -26,6 +26,7 @@ const api = {
   importable: (): Promise<{ claude: ImportedProject[]; agy: ImportedProject[] }> => ipcRenderer.invoke('projects:imports'),
   pinProject: (path: string, pinned: boolean): Promise<void> => ipcRenderer.invoke('project:pin', path, pinned),
   checkRepo: (dir: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('repo:check', dir),
+  openRun: (dir: string, run: string): Promise<Result<Plan>> => ipcRenderer.invoke('run:open', dir, run),
   newTask: (goal: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('task:new', goal),
   showFolder: (dir: string): Promise<void> => ipcRenderer.invoke('folder:show', dir),
   askPlanner: (dir: string, message: string, opts: AskOpts): Promise<Result<PlanOrReply>> => ipcRenderer.invoke('plan:ask', dir, message, opts),

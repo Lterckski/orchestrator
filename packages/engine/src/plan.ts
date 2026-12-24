@@ -14,6 +14,8 @@ export interface Subtask {
 }
 
 export interface Plan {
+  /** Names this run's saved folder and branches. Missing on plans from before runs were kept apart. */
+  run?: string;
   goal: string;
   base: string;
   baseSha: string;

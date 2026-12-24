@@ -19,3 +19,4 @@
 
 ## 2026-12-24
 - Logo chosen: Handoff, a C in two pieces. It replaces the two dots in the header and greeting (`Mark.tsx`) and is the Mac app icon (`packages/app/assets/icon.png`, source `icon.svg`). `npm run launch` shows it in the Dock too.
+- Reopen past runs (issue #13): every run now has its own folder, `orchestrator/history/<run>/` (plan, briefs, handoffs, reviews), and its own branches, `orch/<run>/<id>`. Clicking a past goal in the sidebar shows that run: the plan to approve if it never started, otherwise the board, reviews and what can still be merged or resumed. "Plan again" fills the goal in for a new plan. Goals from before this change have no saved run, so they still just fill in the goal box.

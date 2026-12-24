@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readGoals } from '../src/projects.js';
-import { makePlan, planOrReply, moveJob, runAll, resumeHeld, mergeApproved, loadPlan, type EngineEvent } from '../src/orchestrate.js';
+import { makePlan, planOrReply, moveJob, runDirOf, runAll, resumeHeld, mergeApproved, loadPlan, type EngineEvent } from '../src/orchestrate.js';
 import { readLedger } from '../src/ledger.js';
 import { setup, two } from './agents.js';
 
@@ -74,7 +74,7 @@ describe('orchestrate', () => {
     const order = events.filter((e) => e.type === 'agent-start' || e.type === 'agent-end').map((e) => `${e.type}:${e.kind}:${e.id}`);
     expect(order.slice(0, 2).sort()).toEqual(['agent-start:task:t1', 'agent-start:task:t2']);
     expect(readLedger(join(repo, 'orchestrator')).filter((e) => e.kind !== 'plan')).toHaveLength(4);
-    expect(readFileSync(join(repo, 'orchestrator/handoffs/t2.md'), 'utf8')).toContain('did t2');
+    expect(readFileSync(join(runDirOf(repo, plan), 'handoffs/t2.md'), 'utf8')).toContain('did t2');
     // Nothing is merged yet.
     expect(existsSync(join(repo, 't1.txt'))).toBe(false);
     await mergeApproved(repo, plan, ['t1', 't2']);

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import type { Plan, EngineEvent, Owner, Subtask, AgentCheck, ChatTurn } from '@orchestrator/engine';
-import type { RepoInfo } from '../../preload/index';
+import type { GoalNote, RepoInfo } from '../../preload/index';
 import { Lanes } from './Lanes';
 import { MergeScreen } from './MergeScreen';
 import { Mark } from './Mark';
@@ -18,11 +18,18 @@ export function App() {
   const api = window.orchestrator;
   const [repo, setRepo] = useState<RepoInfo | null>(null);
   const [repoError, setRepoError] = useState('');
-  const [checking, setChecking] = useState(false); // a chosen folder is being checked: planning now would miss it
+  // While a folder is being checked, no goal can be sent: it would run as a task in a new folder instead.
+  const [checking, setChecking] = useState(false);
+  const checkRepo = async (dir: string) => {
+    setChecking(true);
+    return api.checkRepo(dir).finally(() => setChecking(false));
+  };
   const [goal, setGoal] = useState('');
   const [taskMode, setTaskMode] = useState(false);
   const [stage, setStage] = useState<Stage>('start');
   const [plan, setPlan] = useState<Plan | null>(null);
+  /** The plan on screen was reopened from the sidebar. */
+  const [past, setPast] = useState(false);
   const [error, setError] = useState('');
   const [activity, setActivity] = useState<Record<string, string>>({});
   const [notices, setNotices] = useState<string[]>([]);
@@ -65,8 +72,7 @@ export function App() {
   async function choose() {
     const dir = await api.chooseRepo();
     if (!dir) return;
-    setChecking(true);
-    const r = await api.checkRepo(dir).finally(() => setChecking(false));
+    const r = await checkRepo(dir);
     if (r.ok) {
       setRepo(r.value);
       setRepoError('');
@@ -141,6 +147,8 @@ export function App() {
   async function start(resume = false) {
     if (!repo || !plan) return;
     setStage('running');
+    setPast(false);
+    setError('');
     deskEvent('reset');
     if (resume) setNotices([]);
     const r = await (resume ? api.resumeRun : api.startRun)(repo.repo, agents);
@@ -151,6 +159,7 @@ export function App() {
 
   async function merge(ids: string[]) {
     if (!repo || !plan) return;
+    setError('');
     if (ids.length) {
       const r = await api.merge(repo.repo, ids);
       if (!r.ok) return setError(r.error);
@@ -177,6 +186,7 @@ export function App() {
 
   function clear() {
     setStage('start');
+    setPast(false);
     setPlan(null);
     setChat([]);
     setEditNote(null);
@@ -194,9 +204,24 @@ export function App() {
     setTaskMode(false);
   }
 
+  /** Sidebar click: show that run as it was, or open the project (with the goal filled in, for a goal with no saved run). */
+  async function openPast(path: string, isTask: boolean, note?: GoalNote) {
+    if (!note?.run) return open(path, isTask, note?.goal);
+    const r = await api.openRun(path, note.run);
+    clear();
+    if (!r.ok) return setError(r.error);
+    setRepo({ repo: path, base: r.value.base, baseSha: r.value.baseSha });
+    setTaskMode(isTask);
+    setGoal('');
+    setPlan(r.value);
+    const started = r.value.subtasks.some((s) => s.status !== 'planned');
+    setPast(started);
+    setStage(started ? 'merge' : 'plan');
+    relist();
+  }
+
   async function open(path: string, isTask: boolean, pastGoal?: string) {
-    setChecking(true);
-    const r = await api.checkRepo(path).finally(() => setChecking(false));
+    const r = await checkRepo(path);
     clear();
     if (!r.ok) return setError(r.error);
     setRepo(r.value);
@@ -214,7 +239,7 @@ export function App() {
   const busy = stage === 'planning' || stage === 'running';
   return (
     <div className="shell">
-      <Sidebar current={repo?.repo ?? null} refresh={listed} free={!busy} onNew={startNew} onOpen={open} />
+      <Sidebar current={repo?.repo ?? null} refresh={listed} free={!busy} onNew={startNew} onOpen={openPast} />
       <div className="desk">
         <header className="bar">
           <Mark size={20} />
@@ -349,7 +374,16 @@ export function App() {
           </main>
         )}
 
-        {plan && repo && stage === 'merge' && <MergeScreen repo={repo.repo} plan={plan} onMerge={merge} onResume={() => start(true)} />}
+        {plan && repo && stage === 'merge' && (
+          <MergeScreen
+            key={plan.run}
+            repo={repo.repo}
+            plan={plan}
+            onMerge={merge}
+            onResume={() => start(true)}
+            past={past ? { title: <Goal text={plan.goal} />, onAgain: () => open(repo.repo, taskMode, plan.goal), onClose: startNew } : undefined}
+          />
+        )}
 
         {plan && stage === 'done' && (
           <main className="goal">
@@ -364,7 +398,7 @@ export function App() {
                 </p>
               ) : (
                 <p>
-                  {merged.length ? 'Nothing was pushed. Push from your own Terminal when you are happy with it.' : 'The work stays on the orch/<id> branches.'}
+                  {merged.length ? 'Nothing was pushed. Push from your own Terminal when you are happy with it.' : 'The work stays on its orch/ branches. Reopen this run from the sidebar to merge it later.'}
                 </p>
               )}
               <button className="primary" onClick={reset}>

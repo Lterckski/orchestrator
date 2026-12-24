@@ -43,6 +43,11 @@ export async function addWorktree(repo: string, id: string, base: string): Promi
   return wt;
 }
 
+/** Whether the repo itself has files where the orchestrator keeps its own. */
+export async function tracksStateDir(repo: string): Promise<boolean> {
+  return (await gitOk(repo, 'ls-files', '--', 'orchestrator')) !== '';
+}
+
 /** Commit everything in a worktree. Returns false when nothing changed. */
 export async function commitAll(worktree: string, message: string): Promise<boolean> {
   await gitOk(worktree, 'add', '-A');
@@ -57,6 +62,8 @@ export async function diffAgainst(repo: string, base: string, id: string): Promi
 
 /** Merge orch/<id> into the current branch. On a conflict, abort and throw. Never pushes. */
 export async function merge(repo: string, id: string, message: string): Promise<void> {
+  if ((await git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/orch/${id}`)).code !== 0)
+    throw new Error(`The branch orch/${id} no longer exists, so there is nothing to merge.`);
   const r = await git(repo, 'merge', '--no-ff', `orch/${id}`, '-m', message);
   if (r.code !== 0) {
     await git(repo, 'merge', '--abort');
@@ -64,9 +71,10 @@ export async function merge(repo: string, id: string, message: string): Promise<
   }
 }
 
-/** Remove a merged worktree and its branch. */
+/** Remove a merged worktree and its branch. The folder may already be gone if the run is an old one. */
 export async function removeWorktree(repo: string, id: string): Promise<void> {
-  await gitOk(repo, 'worktree', 'remove', '--force', worktreeOf(repo, id));
+  await git(repo, 'worktree', 'remove', '--force', worktreeOf(repo, id));
+  await git(repo, 'worktree', 'prune');
   await git(repo, 'branch', '-d', `orch/${id}`);
 }
 
