@@ -27,3 +27,9 @@
 ## 2026-12-24 (first run of Cadre on its own repo)
 - Goal: `docs/redesign/goal.md`. The audit was written and merged; the journeys job failed on a refused `sort`, which left the proposal job on hold.
 - Fixed: agy may use sort, uniq, cut and tr; deleting forms of find are denied; "Run unfinished jobs again" (and `orchestrator resume`) retries failed jobs as well as held ones; a review that didn't finish says so and starts no empty fix round.
+
+## 2026-12-24 (redesign built)
+- Every goal is a page you can leave and come back to while it runs. The sidebar shows each run's status and, at the bottom, what each agent has left. One run at a time in each project.
+- Plan: jobs in waves with a column per agent; edit, add, remove, give to the other agent, or discard. Run: progress, plain status words, a panel with a job's live steps, a banner with the refill time when an agent is out, and a question between waves that names the jobs. Review: each job's changes per file (files outside the plan are marked), its review and handoff, and Ask for the fix, Try again or Give to the other agent. Done: totals and the push command to copy.
+- Engine: `waves`, `runStatus`, `rerunJobs`, `handOver`, `jobDiff`, `editJob`, `addJob`, `removeJob`, `discardPlan`, `pushCommand`. 155 engine tests, 55 app tests with fake agents. Not yet tried with the real `claude` and `agy`.
+- Left out of this round: clean-up beyond Discard, saved chats, light theme.
