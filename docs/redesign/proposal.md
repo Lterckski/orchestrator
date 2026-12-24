@@ -170,7 +170,7 @@ The title is the goal, folded to one line, and you click it to see all of it. St
 ```
 
 - **A progress line at the top:** the wave, jobs done out of the total, and time so far. Today there's no overall progress (audit.md).
-- Card statuses use plain words and say "Antigravity", never "agy". Today the live line is built from raw events, like "claude task done" or "agy review failed · FAIL" (`App.tsx` `agent-end`; `outcome` is done, cap or failed, and only reviews carry a verdict).
+- Card statuses use plain words and say "Antigravity", never "agy". Today the live line is built from raw events, like "claude task done" or "agy review done · CHANGES" (`App.tsx` `agent-end`; `outcome` is done, cap or failed, and only reviews carry a verdict).
 - **Click a card** to open a side panel with that job's live output (the agent's own words, newest at the bottom), how long it has taken, and its review once done. It's folded away by default.
 - **Office** keeps the pixel desks (`Office.tsx`, `desks.ts`). It gets the same progress line, and you hover a desk to see its job titles. The desks sit in a row, so a third agent is a third desk.
 - **Stop** asks "Stop the run? Finished jobs stay ready to review." Then the run goes to Review with the unfinished jobs marked "Stopped".
