@@ -16,6 +16,7 @@ async function open(s: ReturnType<typeof setup>) {
   });
   const page = await app.firstWindow();
   await page.evaluate(() => localStorage.clear());
+  await page.reload(); // the app reads the last choices (like who plans) as it opens, so clear them and open again
   await page.getByRole('button', { name: 'Project or folder' }).click();
   await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
   return { app, page };

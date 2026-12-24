@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
 import { runShell } from './proc.js';
-import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf } from './git.js';
+import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf, tracksStateDir } from './git.js';
 import { nextWave, renderPlanMd, validatePlan, type Owner, type Plan, type Subtask } from './plan.js';
 import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief, type ChatTurn } from './prompts.js';
 import type { AgentResult, AgentSettings } from './types.js';
@@ -28,18 +28,55 @@ export interface EngineOptions {
 
 const stateFiles = (repo: string) => {
   const state = stateDirOf(repo);
-  for (const d of ['tasks', 'handoffs', 'reviews', 'runs', 'worktrees']) mkdirSync(join(state, d), { recursive: true });
+  for (const d of ['runs', 'worktrees']) mkdirSync(join(state, d), { recursive: true });
   return state;
 };
 
+const historyDir = (repo: string, run: string) => join(stateDirOf(repo), 'history', run);
+
+/** Where one run keeps its plan, briefs, handoffs and reviews. */
+export const runDirOf = (repo: string, plan: Plan) => (plan.run ? historyDir(repo, plan.run) : stateDirOf(repo));
+
+/** A job's name for its worktree and orch/ branch. It includes the run, so t1 of one run never touches t1 of another. */
+const jobRef = (plan: Plan, id: string) => (plan.run ? `${plan.run}/${id}` : id);
+
+/** A new run's name, from the time (UTC): 20261224-121500. */
+function newRun(repo: string): string {
+  const at = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+  let run = at;
+  for (let n = 2; existsSync(historyDir(repo, run)); n++) run = `${at}-${n}`;
+  return run;
+}
+
+/** Save a plan in its run's folder, and as the current plan for the CLI. */
 export function savePlan(repo: string, plan: Plan): void {
-  const state = stateFiles(repo);
-  writeFileSync(join(state, 'plan.json'), JSON.stringify(plan, null, 2));
-  writeFileSync(join(state, 'plan.md'), renderPlanMd(plan));
+  const dir = runDirOf(repo, plan);
+  for (const d of ['tasks', 'handoffs', 'reviews']) mkdirSync(join(dir, d), { recursive: true });
+  for (const to of new Set([dir, stateFiles(repo)])) {
+    writeFileSync(join(to, 'plan.json'), JSON.stringify(plan, null, 2));
+    writeFileSync(join(to, 'plan.md'), renderPlanMd(plan));
+  }
 }
 
 export function loadPlan(repo: string): Plan {
   return JSON.parse(readFileSync(join(stateDirOf(repo), 'plan.json'), 'utf8')) as Plan;
+}
+
+/** Load a past run as it was. Jobs cut off midway (the app quit) come back on hold, so they can be resumed. */
+export async function openRun(repo: string, run: string): Promise<Plan> {
+  const file = join(historyDir(repo, run), 'plan.json');
+  if (!/^\d{8}-\d{6}(-\d+)?$/.test(run) || !existsSync(file)) throw new Error('This run was not saved, so it cannot be reopened.');
+  // A saved plan holds shell commands the user approved. One that came with a cloned repo was never approved here.
+  if (await tracksStateDir(repo)) throw new Error('The orchestrator/ folder is part of the repo, so its saved runs cannot be trusted.');
+  const plan = JSON.parse(readFileSync(file, 'utf8')) as Plan;
+  if (plan.run !== run || !plan.subtasks.every((s) => /^t\d+$/.test(s.id))) throw new Error('The saved plan of this run is damaged, so it cannot be reopened.');
+  if (plan.subtasks.some((s) => s.status !== 'planned'))
+    for (const s of plan.subtasks)
+      if (s.status === 'working' || s.status === 'planned') {
+        s.status = 'held';
+        s.note = 'cut off before it finished';
+      }
+  return plan;
 }
 
 export type PlanOrReply = { plan: Plan } | { reply: string; by: Owner };
@@ -69,8 +106,9 @@ export async function planOrReply(
   const { plan, errors } = validatePlan(raw, { base, baseSha });
   if (!plan) throw new Error(`The plan has problems:\n- ${errors.join('\n- ')}`);
   plan.goal = opts.current?.goal ?? message;
+  plan.run = opts.current ? opts.current.run : newRun(repo);
   savePlan(repo, plan);
-  if (!opts.current) noteGoal(repo, message);
+  if (!opts.current) noteGoal(repo, message, plan.run);
   return { plan };
 }
 
@@ -95,6 +133,8 @@ export function moveJob(repo: string, plan: Plan, id: string, owner: Owner): Pla
 export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}): Promise<Plan> {
   const { repo } = await preflight(dir);
   const state = stateFiles(repo);
+  const files = runDirOf(repo, plan);
+  savePlan(repo, plan);
   const emit = opts.onEvent ?? (() => {});
   const capped: Record<Owner, boolean> = { claude: false, agy: false };
 
@@ -126,7 +166,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
 
   const collectHandoff = (s: Subtask, wt: string) => {
     const from = join(wt, 'HANDOFF.md');
-    const to = join(state, 'handoffs', `${s.id}.md`);
+    const to = join(files, 'handoffs', `${s.id}.md`);
     if (existsSync(from)) renameSync(from, to);
     return existsSync(to) ? readFileSync(to, 'utf8') : '';
   };
@@ -134,21 +174,22 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
   const review = async (s: Subtask, wt: string, check: string, handoff: string) => {
     const other: Owner = s.owner === 'claude' ? 'agy' : 'claude';
     const reviewer: Owner = capped[other] ? s.owner : other;
-    const prompt = reviewPrompt(s, { diff: await diffAgainst(repo, plan.base, s.id), checkResult: check, handoff });
-    writeFileSync(join(state, 'reviews', `${s.id}.prompt.md`), prompt);
+    const prompt = reviewPrompt(s, { diff: await diffAgainst(repo, plan.base, jobRef(plan, s.id)), checkResult: check, handoff });
+    writeFileSync(join(files, 'reviews', `${s.id}.prompt.md`), prompt);
     emit({ type: 'agent-start', id: s.id, agent: reviewer, kind: 'review' });
     const r = await run(reviewer, s.id, wt, prompt, 'review');
-    const verdict = r.outcome === 'done' ? parseVerdict(r.response) : 'CHANGES';
-    writeFileSync(join(state, 'reviews', `${s.id}.md`), r.outcome === 'done' ? r.response : `(review did not finish: ${r.outcome})`);
+    // No answer is no verdict: there is nothing to fix, and it must not look like a pass.
+    const verdict = r.outcome === 'done' ? parseVerdict(r.response) : undefined;
+    writeFileSync(join(files, 'reviews', `${s.id}.md`), r.outcome === 'done' ? r.response : `(review did not finish: ${r.outcome})`);
     emit({ type: 'agent-end', id: s.id, agent: reviewer, kind: 'review', outcome: r.outcome, verdict });
     return { verdict, reviewer, text: r.response };
   };
 
   const runOne = async (s: Subtask) => {
     if (capped[s.owner]) return setStatus(s, 'held', `${s.owner} usage limit`);
-    const wt = await addWorktree(repo, s.id, plan.base);
+    const wt = await addWorktree(repo, jobRef(plan, s.id), plan.base);
     const brief = taskBrief(s, wt);
-    writeFileSync(join(state, 'tasks', `${s.id}.md`), brief);
+    writeFileSync(join(files, 'tasks', `${s.id}.md`), brief);
     setStatus(s, 'working');
     emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'task' });
     const r = await run(s.owner, s.id, wt, brief, 'task', s.doneCheck ?? undefined);
@@ -163,7 +204,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
 
     if (rv.verdict === 'CHANGES' && !capped[s.owner]) {
       const fix = fixBrief(s, wt, rv.text);
-      writeFileSync(join(state, 'tasks', `${s.id}.fix.md`), fix);
+      writeFileSync(join(files, 'tasks', `${s.id}.fix.md`), fix);
       emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'fix' });
       const f = await run(s.owner, `${s.id}-fix`, wt, fix, 'task', s.doneCheck ?? undefined);
       emit({ type: 'agent-end', id: s.id, agent: s.owner, kind: 'fix', outcome: f.outcome });
@@ -171,7 +212,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
       check = await doneCheck(s, wt);
       if (await commitAll(wt, `${s.id}: fixes from review`)) rv = await review(s, wt, check, handoff);
     }
-    setStatus(s, 'reviewed', `${rv.reviewer} review: ${rv.verdict}; check: ${check.split('\n')[0]}`);
+    setStatus(s, 'reviewed', `${rv.reviewer} review${rv.verdict ? `: ${rv.verdict}` : ' did not finish'}; check: ${check.split('\n')[0]}`);
   };
 
   for (;;) {
@@ -192,12 +233,12 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
   return plan;
 }
 
-/** Run the held subtasks again, from scratch, once usage has refilled. Finished work is left alone. */
+/** Run the held and failed subtasks again, from scratch. Jobs waiting on a failed one can't start without it. Finished work is left alone. */
 export async function resumeHeld(dir: string, plan: Plan, opts: EngineOptions = {}): Promise<Plan> {
   const { repo } = await preflight(dir);
   for (const s of plan.subtasks) {
-    if (s.status !== 'held') continue;
-    await discardWorktree(repo, s.id);
+    if (s.status !== 'held' && s.status !== 'failed') continue;
+    await discardWorktree(repo, jobRef(plan, s.id));
     s.status = 'planned';
     delete s.note;
   }
@@ -207,11 +248,12 @@ export async function resumeHeld(dir: string, plan: Plan, opts: EngineOptions = 
 
 /** Gate 2: merge the subtasks the user approved, in plan order. Stops at the first conflict. Never pushes. */
 export async function mergeApproved(dir: string, plan: Plan, ids: string[]): Promise<void> {
-  const { repo } = await preflight(dir);
+  const { repo, base } = await preflight(dir);
+  if (base !== plan.base) throw new Error(`This run started from ${plan.base}, but the project is on ${base} now. Switch to ${plan.base} to merge it.`);
   for (const s of plan.subtasks) {
     if (!ids.includes(s.id) || s.status !== 'reviewed') continue;
-    await merge(repo, s.id, `Merge ${s.id}: ${s.title}`);
-    await removeWorktree(repo, s.id);
+    await merge(repo, jobRef(plan, s.id), `Merge ${s.id}: ${s.title}`);
+    await removeWorktree(repo, jobRef(plan, s.id));
     s.status = 'merged';
     savePlan(repo, plan);
   }

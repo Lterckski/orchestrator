@@ -17,6 +17,9 @@ export interface AgentResult {
 /** Usage-cap wording from either CLI. */
 export const CAP_PATTERN = /quota|rate.?limit|resource.?exhausted|usage limit|429/i;
 
+/** Commands agy may run in any job. In a pipe, every part must be listed: one unlisted command ends agy's run with no answer. */
+export const READ_ONLY = ['ls', 'cat', 'head', 'tail', 'grep', 'find', 'wc', 'pwd', 'sort', 'uniq', 'cut', 'tr'];
+
 /** Commands no agent may ever run in a job. */
 export const DENIED_COMMANDS = ['git', 'rm', 'sudo', 'curl', 'wget'];
 

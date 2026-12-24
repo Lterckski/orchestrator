@@ -1,7 +1,7 @@
 import { ipcMain, Menu, shell, type WebContents } from 'electron';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { planOrReply, moveJob, type ChatTurn, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type Owner } from '@orchestrator/engine';
+import { planOrReply, openRun, runDirOf, moveJob, type ChatTurn, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type Owner } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -44,6 +44,7 @@ export function registerEngine(): void {
   // so it can't swap in other jobs or done-checks (which run as shell commands).
   const plans = new Map<string, Plan>();
   const key = (dir: string) => (existsSync(dir) ? realpathSync(dir) : dir); // /tmp vs /private/tmp on macOS
+  const running = new Set<string>();
   const planFor = (dir: string) => {
     const p = plans.get(key(dir));
     if (!p) throw new Error('No plan for this project. Make a plan first.');
@@ -59,11 +60,24 @@ export function registerEngine(): void {
   // Only folders this app planned in can be shown.
   ipcMain.handle('folder:show', (_e, dir: string) => plans.has(key(dir)) && shell.openPath(dir));
 
+  const remember = (repo: string) => {
+    if (!key(repo).startsWith(key(taskRoot()) + '/')) rememberProject(repo);
+  };
   ipcMain.handle('repo:check', (_e, dir: string) =>
     wrap(async () => {
       const info = await preflight(dir);
-      if (!key(info.repo).startsWith(key(taskRoot()) + '/')) rememberProject(info.repo);
+      remember(info.repo);
       return info;
+    }),
+  );
+  // Show a past run. Main reads its saved plan and holds it, so resuming or merging it works like any other run.
+  ipcMain.handle('run:open', (_e, dir: string, run: unknown) =>
+    wrap(async () => {
+      if (running.has(key(dir))) throw new Error('This project has a run going. Wait for it to finish first.');
+      const plan = await openRun(dir, String(run));
+      plans.set(key(dir), plan);
+      remember(dir);
+      return plan;
     }),
   );
 
@@ -106,6 +120,7 @@ export function registerEngine(): void {
     const send = (ev: EngineEvent) => !ui.isDestroyed() && ui.send('engine:event', ev);
     return wrap(() => {
       const plan = planFor(dir);
+      running.add(key(dir));
       return go(dir, plan, {
         agents: agentsFrom(agents),
         onEvent: (ev) => {
@@ -118,7 +133,7 @@ export function registerEngine(): void {
             gates.set(id, resolve);
             ui.send('gate:between', { id, ids });
           }),
-      });
+      }).finally(() => running.delete(key(dir)));
     });
   };
   ipcMain.handle('run:start', runWith(runAll));
@@ -138,8 +153,9 @@ export function registerEngine(): void {
   );
 
   ipcMain.handle('review:read', (_e, repo: string, id: string) => {
-    if (!/^t\d+$/.test(id)) return '';
-    const f = join(stateDirOf(repo), 'reviews', `${id}.md`);
+    const plan = plans.get(key(repo));
+    if (!plan || !/^t\d+$/.test(id)) return '';
+    const f = join(runDirOf(repo, plan), 'reviews', `${id}.md`);
     return existsSync(f) ? readFileSync(f, 'utf8') : '';
   });
 

@@ -1,4 +1,5 @@
 import type { Plan, Subtask } from './plan.js';
+import { READ_ONLY } from './types.js';
 
 /** Planner prompt for `claude -p` in plan mode, run at the top of the user's repo. */
 /** One message in the chat with the planner. */
@@ -57,7 +58,7 @@ Done when: ${s.doneCheck ? `\`${s.doneCheck}\` passes` : 'a reviewer can confirm
 Rules:
 - Follow CLAUDE.md or AGENTS.md in this folder if present.
 - Change only the files listed above, and only inside this folder.
-- Commands: you may run read-only ones (ls, cat, head, tail, grep, find, wc, pwd)${s.doneCheck ? ` and \`${s.doneCheck}\`` : ''}. Any other command is refused and ends your job, so don't try git, rm, curl, wget, sudo or installs. Do not commit or push.
+- Commands: you may run read-only ones (${READ_ONLY.join(', ')})${s.doneCheck ? ` and \`${s.doneCheck}\`` : ''}. Any other command, also inside a pipe, is refused and ends your job, so don't try git, rm, curl, wget, sudo or installs. Do not commit or push.
 - Do the work yourself. Do not start other agents or sessions.
 - Stop when the task is done${s.doneCheck ? ` and \`${s.doneCheck}\` passes` : ''}. Do not add features that were not asked for.
 
@@ -78,7 +79,7 @@ ${r.handoff || '(none)'}
 ${r.diff || '(empty diff)'}
 </diff>
 
-Check that the change does the task, stays inside the allowed files, and has no bugs you can point to. Do not edit files.
+Check that the change does the task, stays inside the allowed files, and has no bugs you can point to. Do not edit files. If you run commands, use only ${READ_ONLY.join(', ')}. Any other command, also inside a pipe, is refused and ends your review.
 Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES", then short numbered points, each naming the file and line.`;
 }
 

@@ -65,7 +65,7 @@ describe('cli', () => {
     await main(['start', 'g'], io(['y', 'n']).i, opts, repo);
     const { i, out } = io([]);
     expect(await main(['resume'], i, opts, repo)).toBe(0);
-    expect(out.join('\n')).toMatch(/Nothing is on hold/);
+    expect(out.join('\n')).toMatch(/Nothing is on hold or failed/);
   });
 
   it('no at the merge gate merges nothing', async () => {
