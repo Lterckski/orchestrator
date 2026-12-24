@@ -12,7 +12,7 @@ async function gitOk(cwd: string, ...args: string[]): Promise<string> {
 }
 
 export const stateDirOf = (repo: string) => join(repo, 'orchestrator');
-const worktreeOf = (repo: string, id: string) => join(stateDirOf(repo), 'worktrees', id);
+export const worktreeOf = (repo: string, id: string) => join(stateDirOf(repo), 'worktrees', id);
 
 /** Check the repo is safe to start from and note the base branch and commit. */
 export async function preflight(dir: string): Promise<{ repo: string; base: string; baseSha: string }> {
@@ -57,11 +57,27 @@ export async function commitAll(worktree: string, message: string): Promise<bool
 }
 
 export async function diffAgainst(repo: string, base: string, id: string): Promise<string> {
-  return gitOk(repo, 'diff', `${base}...orch/${id}`);
+  return gitOk(repo, ...DIFF, `${base}...orch/${id}`);
 }
 
-/** Merge orch/<id> into the current branch. On a conflict, abort and throw. Never pushes. */
-export async function merge(repo: string, id: string, message: string): Promise<void> {
+/** Always the same plain format, whatever the user's git settings are. */
+const DIFF = ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/'];
+
+/** What a merge brought in. */
+export async function diffOfMerge(repo: string, commit: string): Promise<string> {
+  return gitOk(repo, ...DIFF, `${commit}^1`, commit);
+}
+
+/** The Terminal line that pushes a branch, or null when the project has nowhere to push to. Cadre only shows it. */
+export async function pushCommand(repo: string, branch: string): Promise<string | null> {
+  const dir = /^[\w./-]+$/.test(repo) ? repo : `'${repo.replace(/'/g, `'\\''`)}'`;
+  if ((await git(repo, 'rev-parse', '--verify', '--quiet', `${branch}@{upstream}`)).code === 0) return `cd ${dir} && git push`;
+  const remotes = (await gitOk(repo, 'remote')).split('\n');
+  return remotes.includes('origin') ? `cd ${dir} && git push -u origin ${branch}` : null;
+}
+
+/** Merge orch/<id> into the current branch and return the merge commit. On a conflict, abort and throw. Never pushes. */
+export async function merge(repo: string, id: string, message: string): Promise<string> {
   if ((await git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/orch/${id}`)).code !== 0)
     throw new Error(`The branch orch/${id} no longer exists, so there is nothing to merge.`);
   const r = await git(repo, 'merge', '--no-ff', `orch/${id}`, '-m', message);
@@ -69,6 +85,7 @@ export async function merge(repo: string, id: string, message: string): Promise<
     await git(repo, 'merge', '--abort');
     throw new Error(`Merging ${id} hit a conflict. Nothing was merged; the branch orch/${id} is kept.`);
   }
+  return gitOk(repo, 'rev-parse', 'HEAD');
 }
 
 /** Remove a merged worktree and its branch. The folder may already be gone if the run is an old one. */

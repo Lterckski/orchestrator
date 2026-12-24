@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { runAgy, agyModels, groupModels } from '../src/agy.js';
+import { runAgy, agySettings, agyModels, groupModels } from '../src/agy.js';
 import { readLedger } from '../src/ledger.js';
 import { fakeBin, tempDir } from './fakes.js';
 
@@ -44,7 +44,7 @@ describe('runAgy', () => {
     await runAgy({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin, allowCommand: 'npm test' });
     const settings = JSON.parse(args()[args().indexOf('--settings') + 1]);
     expect(settings.permissions.deny).toEqual(
-      ['git', 'rm', 'sudo', 'curl', 'wget'].map((c) => `command(${c})`),
+      expect.arrayContaining(['git', 'rm', 'sudo', 'curl', 'wget'].map((c) => `command(${c})`)),
     );
     expect(settings.permissions.allow).toContain('command(npm test)');
     await runAgy({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'review', bin, allowCommand: 'npm test' });
@@ -53,6 +53,16 @@ describe('runAgy', () => {
     await runAgy({ id: 't1', worktree: dir, prompt: 'x', stateDir: state, kind: 'task', bin, allowCommand: 'python3 hello.py | grep -qi hello' });
     const piped = JSON.parse(args()[args().indexOf('--settings') + 1]);
     expect(piped.permissions.allow).toEqual(expect.arrayContaining(['command(python3)', 'command(grep)']));
+  });
+
+  it('allows sort and the other read-only filters agy pipes listings into', () => {
+    expect(JSON.parse(agySettings('review')).permissions.allow).toEqual(expect.arrayContaining(['command(find)', 'command(sort)', 'command(uniq)']));
+  });
+
+  it('denies the forms of find that delete files or start other programs', () => {
+    const { deny } = JSON.parse(agySettings('task')).permissions;
+    expect(deny).toContain('command(regex:find .* -delete)');
+    expect(deny.find((d: string) => d.includes('exec'))).toMatch(/^command\(regex:find /);
   });
 
   it('reports the Google usage cap as cap', async () => {

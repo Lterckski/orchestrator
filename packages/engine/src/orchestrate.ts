@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
 import { runShell } from './proc.js';
-import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf, tracksStateDir } from './git.js';
-import { AGENT_NAMES, nextWave, renderPlanMd, validatePlan, type Owner, type Plan, type Subtask } from './plan.js';
+import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf, tracksStateDir, worktreeOf } from './git.js';
+import { AGENT_NAMES, nextWave, renderPlanMd, runStatus, validatePlan, type Owner, type Plan, type RunStatus, type Subtask } from './plan.js';
 import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief, type ChatTurn } from './prompts.js';
 import { STEPS_FILE, actionOf, parseSteps, type Step } from './progress.js';
 import type { AgentResult, AgentSettings } from './types.js';
-import { noteGoal } from './projects.js';
+import { forgetGoal, noteGoal } from './projects.js';
 
 export type EngineEvent =
   | { type: 'status'; id: string; status: Subtask['status']; note?: string }
@@ -43,7 +43,7 @@ const historyDir = (repo: string, run: string) => join(stateDirOf(repo), 'histor
 export const runDirOf = (repo: string, plan: Plan) => (plan.run ? historyDir(repo, plan.run) : stateDirOf(repo));
 
 /** A job's name for its worktree and orch/ branch. It includes the run, so t1 of one run never touches t1 of another. */
-const jobRef = (plan: Plan, id: string) => (plan.run ? `${plan.run}/${id}` : id);
+export const jobRef = (plan: Plan, id: string) => (plan.run ? `${plan.run}/${id}` : id);
 
 /** A new run's name, from the time (UTC): 20261224-121500. */
 function newRun(repo: string): string {
@@ -77,11 +77,24 @@ export async function openRun(repo: string, run: string): Promise<Plan> {
   if (plan.run !== run || !plan.subtasks.every((s) => /^t\d+$/.test(s.id))) throw new Error('The saved plan of this run is damaged, so it cannot be reopened.');
   if (plan.subtasks.some((s) => s.status !== 'planned'))
     for (const s of plan.subtasks)
-      if (s.status === 'working' || s.status === 'planned') {
+      if (s.fixing) {
+        s.status = 'reviewed'; // only the extra fix was cut off
+        s.owner = s.fixing;
+        delete s.fixing;
+      } else if (s.status === 'working' || s.status === 'planned') {
         s.status = 'held';
         s.note = 'cut off before it finished';
       }
   return plan;
+}
+
+/** A saved run in one word, for a list of runs. Undefined when it can't be read. */
+export function savedStatus(repo: string, run: string): RunStatus | undefined {
+  try {
+    return runStatus(JSON.parse(readFileSync(join(historyDir(repo, run), 'plan.json'), 'utf8')) as Plan);
+  } catch {
+    return undefined;
+  }
 }
 
 export type PlanOrReply = { plan: Plan } | { reply: string; by: Owner };
@@ -131,10 +144,40 @@ export function moveJob(repo: string, plan: Plan, id: string, owner: Owner): Pla
   const job = plan.subtasks.find((s) => s.id === id);
   if (!job) throw new Error(`No job ${id} in this plan.`);
   if (job.status !== 'planned') throw new Error(`Job ${id} has already started.`);
-  if (plan.only && owner !== plan.only) throw new Error(`This plan uses ${AGENT_NAMES[plan.only]} only.`);
+  checkOwner(plan, owner);
   job.owner = owner;
   savePlan(repo, plan);
   return plan;
+}
+
+function checkOwner(plan: Plan, owner: Owner): void {
+  if (plan.only && owner !== plan.only) throw new Error(`This plan uses ${AGENT_NAMES[plan.only]} only.`);
+}
+
+/** Remove a plan that never started, with its saved files. */
+export function discardPlan(repo: string, plan: Plan): void {
+  if (!plan.run || plan.subtasks.some((s) => s.status !== 'planned')) throw new Error('This run has already started, so it cannot be discarded.');
+  forgetGoal(repo, plan.run);
+  rmSync(historyDir(repo, plan.run), { recursive: true, force: true });
+}
+
+/** Give a job that is on hold or failed to the other agent while the run is going. The run starts it by itself. */
+export async function handOver(dir: string, plan: Plan, id: string, owner: Owner): Promise<Plan> {
+  const job = plan.subtasks.find((s) => s.id === id);
+  if (!job || (job.status !== 'held' && job.status !== 'failed')) throw new Error('Only a job that is on hold or failed can be given to the other agent.');
+  checkOwner(plan, owner);
+  await startOver(dir, plan, job);
+  job.owner = owner;
+  savePlan(dir, plan);
+  return plan;
+}
+
+/** Put a job back to the start: its half-done work and old reviews go. */
+async function startOver(repo: string, plan: Plan, s: Subtask): Promise<void> {
+  await discardWorktree(repo, jobRef(plan, s.id));
+  for (const f of [`reviews/${s.id}.md`, `reviews/${s.id}.before.md`, `handoffs/${s.id}.md`]) rmSync(join(runDirOf(repo, plan), f), { force: true });
+  delete s.note;
+  s.status = 'planned';
 }
 
 /** A job's step list as it stands. Empty when the job hasn't written one. */
@@ -183,7 +226,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     if (r.outcome === 'stopped') opts.signal?.throwIfAborted();
     if (r.outcome === 'cap' && !capped[agent]) {
       capped[agent] = true;
-      emit({ type: 'held', agent, reason: `${agent} hit its usage limit. Its jobs that haven't started are on hold${plan.only ? '' : '; the other side keeps going'}.` });
+      emit({ type: 'held', agent, reason: `${AGENT_NAMES[agent]} hit its usage limit. Its jobs that haven't started are on hold${plan.only ? '' : '; the other side keeps going'}.` });
     }
     return r;
   };
@@ -211,14 +254,16 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     writeFileSync(join(files, 'reviews', `${s.id}.prompt.md`), prompt);
     emit({ type: 'agent-start', id: s.id, agent: reviewer, kind: 'review' });
     const r = await run(reviewer, s, wt, prompt, 'review');
-    const verdict = r.outcome === 'done' ? parseVerdict(r.response) : 'CHANGES';
+    // No answer is no verdict: there is nothing to fix, and it must not look like a pass.
+    const verdict = r.outcome === 'done' ? parseVerdict(r.response) : undefined;
     writeFileSync(join(files, 'reviews', `${s.id}.md`), r.outcome === 'done' ? r.response : `(review did not finish: ${r.outcome})`);
     emit({ type: 'agent-end', id: s.id, agent: reviewer, kind: 'review', outcome: r.outcome, verdict });
     return { verdict, reviewer, text: r.response };
   };
 
   const runOne = async (s: Subtask) => {
-    if (capped[s.owner]) return setStatus(s, 'held', `${s.owner} usage limit`);
+    if (s.fixing) return fixAgain(s);
+    if (capped[s.owner]) return setStatus(s, 'held', `${AGENT_NAMES[s.owner]} usage limit`);
     const wt = await addWorktree(repo, jobRef(plan, s.id), plan.base);
     const brief = taskBrief(s, wt);
     writeFileSync(join(files, 'tasks', `${s.id}.md`), brief);
@@ -226,7 +271,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'task' });
     const r = await run(s.owner, s, wt, brief, 'task');
     emit({ type: 'agent-end', id: s.id, agent: s.owner, kind: 'task', outcome: r.outcome });
-    if (r.outcome === 'cap') return setStatus(s, 'held', `${s.owner} usage limit`);
+    if (r.outcome === 'cap') return setStatus(s, 'held', `${AGENT_NAMES[s.owner]} usage limit`);
     if (r.outcome === 'failed') return setStatus(s, 'failed', r.denied ? 'it was refused a command it needed' : 'the agent failed; see orchestrator/runs');
 
     let handoff = collectHandoff(s, wt);
@@ -235,46 +280,115 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     let rv = await review(s, wt, check, handoff);
 
     if (rv.verdict === 'CHANGES' && !capped[s.owner]) {
-      const fix = fixBrief(s, wt, rv.text);
-      writeFileSync(join(files, 'tasks', `${s.id}.fix.md`), fix);
-      emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'fix' });
-      const f = await run(s.owner, s, wt, fix, 'fix');
-      emit({ type: 'agent-end', id: s.id, agent: s.owner, kind: 'fix', outcome: f.outcome });
-      handoff = collectHandoff(s, wt) || handoff;
-      check = await doneCheck(s, wt);
-      if (await commitAll(wt, `${s.id}: fixes from review`)) rv = await review(s, wt, check, handoff);
+      const f = await fix(s, wt, rv.text, handoff);
+      ({ check, handoff } = f);
+      if (f.changed) rv = await review(s, wt, check, handoff);
     }
-    setStatus(s, 'reviewed', `${rv.reviewer} review: ${rv.verdict}; check: ${check.split('\n')[0]}`);
+    setReviewed(s, rv, check);
   };
 
+  const setReviewed = (s: Subtask, rv: { reviewer: Owner; verdict?: string }, check: string) =>
+    setStatus(s, 'reviewed', `${rv.reviewer} review${rv.verdict ? `: ${rv.verdict}` : ' did not finish'}; check: ${check.split('\n')[0]}`);
+
+  /** One round of fixes for the points of a review, which is kept beside the next one. */
+  const fix = async (s: Subtask, wt: string, points: string, before: string) => {
+    const brief = fixBrief(s, wt, points);
+    writeFileSync(join(files, 'tasks', `${s.id}.fix.md`), brief);
+    emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'fix' });
+    const f = await run(s.owner, s, wt, brief, 'fix');
+    emit({ type: 'agent-end', id: s.id, agent: s.owner, kind: 'fix', outcome: f.outcome });
+    const handoff = collectHandoff(s, wt) || before;
+    const check = await doneCheck(s, wt);
+    const changed = await commitAll(wt, `${s.id}: fixes from review`);
+    if (changed) writeFileSync(join(files, 'reviews', `${s.id}.before.md`), points);
+    return { changed, handoff, check };
+  };
+
+  /** The user asked for one more round on reviewed work. If it can't finish, the job is as it was. */
+  const fixAgain = async (s: Subtask) => {
+    const note = s.note;
+    let done = false;
+    try {
+      const wt = worktreeOf(repo, jobRef(plan, s.id));
+      setStatus(s, 'working');
+      const points = readFileSync(join(files, 'reviews', `${s.id}.md`), 'utf8');
+      const saved = join(files, 'handoffs', `${s.id}.md`);
+      const handoff = existsSync(saved) ? readFileSync(saved, 'utf8') : '';
+      const again = / did not finish/.test(note ?? ''); // nothing to fix yet: only the review is missing
+      const f = again ? { changed: true, handoff, check: await doneCheck(s, wt) } : await fix(s, wt, points, handoff);
+      if (f.changed) {
+        const rv = await review(s, wt, f.check, f.handoff);
+        delete s.fixing;
+        setReviewed(s, rv, f.check);
+        done = true;
+      }
+    } finally {
+      if (!done) {
+        s.owner = s.fixing ?? s.owner;
+        delete s.fixing;
+        setStatus(s, 'reviewed', note);
+        emit({ type: 'message', text: `The fix for “${s.title}” did not finish. The work is as it was.` });
+      }
+    }
+  };
+
+  const started = Date.now();
+  let waited = 0;
+  const going = new Map<string, Promise<void>>();
+  const start = (s: Subtask) =>
+    runOne(s)
+      .catch((e: Error) => {
+        if (s.status === 'reviewed') return; // an extra fix that didn't finish: the job is back as it was
+        if (opts.signal?.aborted) setStatus(s, 'held', 'stopped before it finished');
+        else setStatus(s, 'failed', e.message);
+      })
+      .finally(() => going.delete(s.id));
   while (!opts.signal?.aborted) {
-    const wave = nextWave(plan);
-    if (wave.length) {
-      await Promise.all(wave.map((s) => runOne(s).catch((e: Error) => (opts.signal?.aborted ? setStatus(s, 'held', 'stopped before it finished') : setStatus(s, 'failed', e.message)))));
+    for (const s of nextWave(plan)) if (!going.has(s.id)) going.set(s.id, start(s));
+    if (going.size) {
+      // Look again twice a second: the user may have handed a held job over (handOver).
+      await Promise.race([...going.values(), new Promise((r) => setTimeout(r, 500))]);
       continue;
     }
     // Later subtasks wait for reviewed work they depend on. That work must be merged first, with the user's yes.
     const needed = plan.subtasks.filter(
       (s) => s.status === 'reviewed' && plan.subtasks.some((t) => t.status === 'planned' && t.dependsOn.includes(s.id)),
     );
-    if (!needed.length || !opts.approveMergeBetweenWaves || !(await opts.approveMergeBetweenWaves(needed.map((s) => s.id)))) break;
+    if (!needed.length || !opts.approveMergeBetweenWaves) break;
+    const asked = Date.now();
+    const yes = await opts.approveMergeBetweenWaves(needed.map((s) => s.id));
+    waited += Date.now() - asked;
+    if (!yes) break;
     await mergeApproved(repo, plan, needed.map((s) => s.id));
   }
+  await Promise.all(going.values());
   // Anything still planned can't start (its dependency failed, was held or wasn't merged).
   for (const s of plan.subtasks) if (s.status === 'planned') setStatus(s, 'held', opts.signal?.aborted ? 'stopped before it started' : 'waiting on an earlier subtask');
+  plan.tookMs = (plan.tookMs ?? 0) + Date.now() - started - waited;
+  savePlan(repo, plan);
   return plan;
 }
 
-/** Run the held subtasks again, from scratch, once usage has refilled. Finished work is left alone. */
+/** Run the held and failed subtasks again, from scratch. Jobs waiting on a failed one can't start without it. Finished work is left alone. */
 export async function resumeHeld(dir: string, plan: Plan, opts: EngineOptions = {}): Promise<Plan> {
+  return rerunJobs(dir, plan, { ids: plan.subtasks.filter((s) => s.status === 'held' || s.status === 'failed').map((s) => s.id) }, opts);
+}
+
+/**
+ * Run some jobs of a finished run again, with the other agent if `owner` says so. A job that was reviewed gets one more
+ * fix round on top of its work; any other job starts from scratch. Merged jobs are left alone.
+ */
+export async function rerunJobs(dir: string, plan: Plan, which: { ids: string[]; owner?: Owner }, opts: EngineOptions = {}): Promise<Plan> {
   const { repo } = await preflight(dir);
+  if (which.owner) checkOwner(plan, which.owner);
   for (const s of plan.subtasks) {
-    if (s.status !== 'held') continue;
-    await discardWorktree(repo, jobRef(plan, s.id));
-    s.status = 'planned';
-    delete s.note;
+    if (!which.ids.includes(s.id) || s.status === 'merged') continue;
+    if (s.status === 'reviewed') {
+      s.fixing = s.owner;
+      s.status = 'planned';
+    } else await startOver(repo, plan, s);
+    s.owner = which.owner ?? s.owner;
   }
-  savePlan(repo, plan);
   return runAll(repo, plan, opts);
 }
 
@@ -284,7 +398,7 @@ export async function mergeApproved(dir: string, plan: Plan, ids: string[]): Pro
   if (base !== plan.base) throw new Error(`This run started from ${plan.base}, but the project is on ${base} now. Switch to ${plan.base} to merge it.`);
   for (const s of plan.subtasks) {
     if (!ids.includes(s.id) || s.status !== 'reviewed') continue;
-    await merge(repo, jobRef(plan, s.id), `Merge ${s.id}: ${s.title}`);
+    s.commit = await merge(repo, jobRef(plan, s.id), `Merge ${s.id}: ${s.title}`);
     await removeWorktree(repo, jobRef(plan, s.id));
     s.status = 'merged';
     savePlan(repo, plan);

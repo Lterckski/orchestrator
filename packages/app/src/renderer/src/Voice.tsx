@@ -52,7 +52,7 @@ export function Waveform() {
     };
   }, []);
   return (
-    <div className="wave" ref={row} data-testid="waveform" aria-hidden>
+    <div className="waveform" ref={row} data-testid="waveform" aria-hidden>
       {Array.from({ length: BARS }, (_, i) => (
         <i key={i} />
       ))}

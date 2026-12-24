@@ -1,15 +1,21 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage, AgentCheck, AgentSettings, Owner, ImportedProject, ChatTurn, PlanOrReply, GoalNote } from '@orchestrator/engine';
+import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage, AgentCheck, AgentSettings, Owner, ImportedProject, ChatTurn, PlanOrReply, GoalNote, JobEdit, FileDiff, RunStatus } from '@orchestrator/engine';
 
-export type { GoalNote };
+export type { FileDiff, JobEdit };
+/** A goal in the sidebar. 'asking' is a run that waits for a yes between waves. */
+export type SideGoal = GoalNote & { status?: RunStatus | 'asking' };
+export type Gate = { id: number; ids: string[] };
+/** A run as main holds it. `key` names it in every event. */
+export type OpenedRun = { key: string; repo: string; plan: Plan; live: boolean; gate: Gate | null };
+export type JobWork = { files: FileDiff[]; review: string; before: string; handoff: string };
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export type Usage = { agy: QuotaBucket[]; claude: ClaudeUsage | null; claudeQuota: QuotaBucket[] };
 export type SidebarData = {
-  projects: { path: string; pinned: boolean; lastUsed: number; goals: GoalNote[] }[];
-  tasks: { path: string; goals: GoalNote[] }[];
+  projects: { path: string; pinned: boolean; lastUsed: number; goals: SideGoal[] }[];
+  tasks: { path: string; goals: SideGoal[] }[];
 };
 export type Agents = Partial<Record<Owner, AgentSettings>>;
-export type AskOpts = { agents: Agents; planner: Owner; only?: Owner; history: ChatTurn[]; edit?: boolean };
+export type AskOpts = { agents: Agents; planner: Owner; only?: Owner; history: ChatTurn[]; /** The run whose plan to change. */ edit?: string };
 /** One model and, when its name carries the effort (gemini-4-neon-high), the efforts it comes in. */
 export type ModelGroup = { model: string; efforts: string[] };
 export type RepoInfo = { repo: string; base: string; baseSha: string };
@@ -26,28 +32,39 @@ const api = {
   importable: (): Promise<{ claude: ImportedProject[]; agy: ImportedProject[] }> => ipcRenderer.invoke('projects:imports'),
   pinProject: (path: string, pinned: boolean): Promise<void> => ipcRenderer.invoke('project:pin', path, pinned),
   checkRepo: (dir: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('repo:check', dir),
-  openRun: (dir: string, run: string): Promise<Result<Plan>> => ipcRenderer.invoke('run:open', dir, run),
+  openRun: (dir: string, run: string): Promise<Result<OpenedRun>> => ipcRenderer.invoke('run:open', dir, run),
   newTask: (goal: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('task:new', goal),
   showFolder: (dir: string): Promise<void> => ipcRenderer.invoke('folder:show', dir),
+  openTerminal: (dir: string): Promise<void> => ipcRenderer.invoke('folder:terminal', dir),
   askPlanner: (dir: string, message: string, opts: AskOpts): Promise<Result<PlanOrReply | null>> => ipcRenderer.invoke('plan:ask', dir, message, opts),
-  /** Stop planning or the run in this folder. A stopped askPlanner answers null. */
-  stop: (dir: string): Promise<void> => ipcRenderer.invoke('stop', dir),
-  moveJob: (dir: string, id: string, owner: Owner): Promise<Result<Plan>> => ipcRenderer.invoke('plan:move', dir, id, owner),
-  startRun: (dir: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:start', dir, agents),
-  resumeRun: (dir: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:resume', dir, agents),
+  /** Stop a run, or without one the planning in this folder. A stopped askPlanner answers null. */
+  stop: (dir: string, run?: string): Promise<void> => ipcRenderer.invoke('stop', dir, run),
+  moveJob: (dir: string, run: string, id: string, owner: Owner): Promise<Result<Plan>> => ipcRenderer.invoke('plan:move', dir, run, id, owner),
+  /** Null when the user said no to a new done-check. */
+  editJob: (dir: string, run: string, id: string, job: JobEdit): Promise<Result<Plan | null>> => ipcRenderer.invoke('plan:edit-job', dir, run, id, job),
+  addJob: (dir: string, run: string, wave: number, job: JobEdit, owner: Owner): Promise<Result<Plan | null>> => ipcRenderer.invoke('plan:add-job', dir, run, wave, job, owner),
+  removeJob: (dir: string, run: string, id: string): Promise<Result<Plan>> => ipcRenderer.invoke('plan:remove-job', dir, run, id),
+  discardPlan: (dir: string, run: string): Promise<Result<void>> => ipcRenderer.invoke('plan:discard', dir, run),
+  startRun: (dir: string, run: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:start', dir, run, agents),
+  /** Run jobs again: reviewed ones get one more fix, the others start over. With an owner, that agent takes them. */
+  runAgain: (dir: string, run: string, ids: string[], owner: Owner | null, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:again', dir, run, ids, owner, agents),
+  handOver: (dir: string, run: string, id: string, owner: Owner): Promise<Result<Plan>> => ipcRenderer.invoke('run:hand-over', dir, run, id, owner),
   dictate: (): Promise<boolean> => ipcRenderer.invoke('dictate'),
   dictationSettings: (): Promise<void> => ipcRenderer.invoke('dictation:settings'),
   agyModels: (): Promise<ModelGroup[]> => ipcRenderer.invoke('agents:agy-models'),
   answerGate: (id: number, yes: boolean): Promise<void> => ipcRenderer.invoke('gate:answer', id, yes),
-  merge: (dir: string, ids: string[]): Promise<Result<Plan>> => ipcRenderer.invoke('merge', dir, ids),
-  readReview: (repo: string, id: string): Promise<string> => ipcRenderer.invoke('review:read', repo, id),
+  merge: (dir: string, run: string, ids: string[]): Promise<Result<Plan>> => ipcRenderer.invoke('merge', dir, run, ids),
+  readJob: (dir: string, run: string, id: string): Promise<JobWork> => ipcRenderer.invoke('job:read', dir, run, id),
+  /** The Terminal line that pushes the merged work, or null when there is nowhere to push to. */
+  pushCommand: (dir: string, run: string): Promise<Result<string | null>> => ipcRenderer.invoke('push:command', dir, run),
   readLedger: (repo: string): Promise<LedgerEntry[]> => ipcRenderer.invoke('ledger:read', repo),
   checkAgents: (): Promise<AgentCheck[]> => ipcRenderer.invoke('agents:check'),
   readUsage: (repo: string | null): Promise<Usage> => ipcRenderer.invoke('usage:read', repo),
   checkClaude: (): Promise<QuotaBucket[]> => ipcRenderer.invoke('usage:check-claude'),
-  onEvent: (cb: (e: EngineEvent) => void) => on('engine:event', cb),
-  onPlan: (cb: (p: Plan) => void) => on('plan:update', cb),
-  onGate: (cb: (g: { id: number; ids: string[] }) => void) => on('gate:between', cb),
+  onEvent: (cb: (v: { key: string; event: EngineEvent }) => void) => on('engine:event', cb),
+  onPlan: (cb: (v: { key: string; plan: Plan }) => void) => on('plan:update', cb),
+  onEnd: (cb: (v: { key: string; plan: Plan }) => void) => on('run:end', cb),
+  onGate: (cb: (v: { key: string; gate: Gate }) => void) => on('gate:between', cb),
 };
 
 export type Api = typeof api;

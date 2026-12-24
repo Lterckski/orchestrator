@@ -12,3 +12,4 @@ Goal for v1: a user types a goal, approves a plan, watches Claude and agy jobs r
 | 6 | Pixel-office live view | not started |
 | 7 | CONTRIBUTING, security audit, Mac packaging and signing | not started |
 | 8 | Demo video and launch posts | not started |
+| 9 | Redesign (`docs/redesign/proposal.md`): runs as pages, waves, per-job changes, fix and hand over, done screen | built on `claude/project-thread-2qb9db` (e2e with fake agents green); needs a real try on the Mac |

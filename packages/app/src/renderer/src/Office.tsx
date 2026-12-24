@@ -1,8 +1,8 @@
 import type { Owner, Plan } from '@orchestrator/engine';
 import type { Desk, Desks, Live, Mood } from './desks';
+import { nameOf, teamOf } from './agents';
 import { useElapsed } from './Working';
 
-const NAMES: Record<Owner, string> = { claude: 'Claude Code', agy: 'Antigravity' };
 const SAY: Record<Mood, string> = {
   idle: 'Waiting for a job',
   working: 'Working',
@@ -13,7 +13,7 @@ const SAY: Record<Mood, string> = {
 };
 
 /** One pixel workstation. All motion is CSS on transform/opacity, keyed off data-mood. */
-function Station({ owner, desk, alone }: { owner: Owner; desk: Desk; alone: boolean }) {
+function Station({ owner, desk, alone, titles }: { owner: Owner; desk: Desk; alone: boolean; titles: string[] }) {
   return (
     <figure className={`station ${owner}`} data-testid={`desk-${owner}`} data-mood={desk.mood}>
       <svg viewBox="0 0 48 32" shapeRendering="crispEdges" aria-hidden>
@@ -82,12 +82,12 @@ function Station({ owner, desk, alone }: { owner: Owner; desk: Desk; alone: bool
       </svg>
       <figcaption>
         <span className="who">
-          <i className={`dot ${owner}`} aria-hidden /> {NAMES[owner]}
+          <i className={`dot ${owner}`} aria-hidden /> {nameOf(owner)}
         </span>
         <span className="mood" data-testid={`mood-${owner}`}>
           {desk.held && desk.mood === 'held' ? `${SAY.held}: ${desk.held}` : alone && desk.mood === 'reviewing' ? 'Reviewing its work' : SAY[desk.mood]}
         </span>
-        <span className="faint jobs">{desk.on.length ? desk.on.join(' · ') : `${desk.finished} finished`}</span>
+        <span className="faint jobs">{titles.length ? titles.join(' · ') : `${desk.finished} finished`}</span>
       </figcaption>
     </figure>
   );
@@ -96,12 +96,12 @@ function Station({ owner, desk, alone }: { owner: Owner; desk: Desk; alone: bool
 const STEP = { done: 'Done', now: 'In progress', next: 'Not started' };
 
 /** One running job under its agent's card: the steps it set itself, then what it is doing and for how long. */
-function LiveJob({ title, live }: { title: string; live: Live }) {
+export function LiveJob({ title, live }: { title: string | null; live: Live }) {
   const { time } = useElapsed(live.since);
   const current = live.steps.findIndex((s) => !s.done);
   return (
-    <section className="live-job" aria-label={title}>
-      <h3>{title}</h3>
+    <section className="live-job" aria-label={title ?? 'Now'}>
+      {title && <h3>{title}</h3>}
       {live.steps.length > 0 && (
         <ol>
           {live.steps.map((s, i) => {
@@ -139,7 +139,7 @@ function Seat({ owner, desk, plan }: { owner: Owner; desk: Desk; plan: Plan }) {
   };
   return (
     <div className={`seat ${owner}`}>
-      <Station owner={owner} desk={desk} alone={!!plan.only} />
+      <Station owner={owner} desk={desk} alone={!!plan.only} titles={desk.on.map(titleOf)} />
       <div className="seat-jobs" data-testid={`live-${owner}`}>
         {desk.on.map((job) => (
           <LiveJob key={job} title={titleOf(job)} live={desk.live[job]} />
@@ -153,8 +153,8 @@ function Seat({ owner, desk, plan }: { owner: Owner; desk: Desk; plan: Plan }) {
 export function Office({ desks, plan }: { desks: Desks; plan: Plan }) {
   return (
     <div className={`office${plan.only ? ' one' : ''}`} aria-label="Office view">
-      {(['claude', 'agy'] as const).filter((o) => !plan.only || o === plan.only).map((o) => (
-        <Seat key={o} owner={o} desk={desks[o]} plan={plan} />
+      {teamOf(plan.only).map(({ id }) => (
+        <Seat key={id} owner={id} desk={desks[id]} plan={plan} />
       ))}
     </div>
   );

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { runProcess } from './proc.js';
 import { appendLedger } from './ledger.js';
-import { CAP_PATTERN, DENIED_COMMANDS, agentFlags, checkPrograms, type AgentResult, type AgentSettings } from './types.js';
+import { CAP_PATTERN, DENIED_COMMANDS, READ_ONLY, agentFlags, checkPrograms, type AgentResult, type AgentSettings } from './types.js';
 
 export interface AgyRun {
   id: string;
@@ -23,17 +23,18 @@ export interface AgyRun {
   onLine?: (line: string) => void;
 }
 
-const READ_ONLY = ['ls', 'cat', 'head', 'tail', 'grep', 'find', 'wc', 'pwd'];
-
 export function agyBin(): string {
   return process.env.AGY_BIN || 'agy';
 }
+
+/** find is allowed for listing files, but these forms delete, write or start other programs. Deny rules win over allow rules. */
+const FIND_DENIED = ['find .* -delete', 'find .* -(exec|execdir|ok|okdir|fprint|fprintf|fls) .*'];
 
 /** Per-run permissions. Passed with --settings, never saved to the user's agy settings. */
 export function agySettings(kind: 'task' | 'review' | 'plan', allowCommand?: string): string {
   const allow = READ_ONLY.map((c) => `command(${c})`);
   if (kind === 'task' && allowCommand) for (const p of checkPrograms(allowCommand)) allow.push(`command(${p})`);
-  const deny = DENIED_COMMANDS.map((c) => `command(${c})`);
+  const deny = [...DENIED_COMMANDS.map((c) => `command(${c})`), ...FIND_DENIED.map((c) => `command(regex:${c})`)];
   return JSON.stringify({ permissions: { allow, deny } });
 }
 

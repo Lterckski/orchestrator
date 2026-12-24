@@ -43,7 +43,7 @@ export function deskReducer(desks: Desks, e: EngineEvent | 'reset'): Desks {
   }
   if (e.type !== 'agent-start' && e.type !== 'agent-end' && e.type !== 'held') return desks;
   const d = { ...desks[e.agent] };
-  if (e.type === 'held') d.held = 'Out of quota'; // the engine only holds a side when it hits its cap
+  if (e.type === 'held') d.held = 'Out of usage'; // the engine only holds a side when it hits its cap
   else {
     const job = `${e.id} ${e.kind}`;
     d.on = d.on.filter((j) => j !== job);
@@ -52,7 +52,7 @@ export function deskReducer(desks: Desks, e: EngineEvent | 'reset'): Desks {
     if (e.type === 'agent-start') {
       d.on = [...d.on, job];
       d.live = { ...live, [job]: { action: 'Starting', steps: [], since: Date.now() } };
-    } else if (e.outcome === 'cap') d.held = 'Out of quota';
+    } else if (e.outcome === 'cap') d.held = 'Out of usage';
     else d.finished++;
   }
   d.mood = moodOf(d);

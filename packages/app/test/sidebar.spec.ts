@@ -12,27 +12,26 @@ test('sidebar lists the project and its goals, reopens a plan, pins and searches
     env: { ...process.env, ORCH_HOME: tempDir('home-'), ORCH_TASKS_ROOT: tempDir('tasks-'), ORCH_TEST_REPO: s.repo, CLAUDE_BIN: s.opts.claudeBin, AGY_BIN: s.opts.agyBin },
   });
   const page = await app.firstWindow();
-  const side = page.getByRole('navigation', { name: 'Projects and past goals' });
-  await expect(side).toContainText('Projects you open show up here.');
+  const side = page.getByRole('navigation', { name: 'Runs' });
+  await expect(side).toContainText('Your goals show up here.');
 
   await page.getByRole('button', { name: 'Project or folder' }).click();
   await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
   await expect(side.getByRole('button', { name, exact: true })).toBeVisible();
 
-  await page.getByLabel('What should get done?').fill('add two files');
-  await page.getByRole('button', { name: 'Make a plan' }).click();
+  await page.getByLabel('Your goal').fill('add two files');
+  await page.getByRole('button', { name: 'Plan it' }).click();
   await expect(page.getByRole('button', { name: 'Approve and start' })).toBeVisible();
   await expect(side.getByRole('button', { name: 'add two files' })).toBeVisible();
 
   // New goes back to the start; a past goal reopens its plan.
-  await side.getByRole('button', { name: 'New' }).click();
-  await expect(page.getByRole('button', { name: 'Project or folder', exact: true })).toBeVisible();
+  await side.getByRole('button', { name: 'New goal' }).click();
+  await expect(page.getByTestId('repo-status')).toContainText(name); // a new goal stays in the project
   await side.getByRole('button', { name: 'add two files' }).click();
-  await expect(page.locator('.repo')).toContainText(name);
+  await expect(page.locator('header')).toContainText(name);
   await expect(page.getByRole('button', { name: 'Approve and start' })).toBeVisible();
 
   await side.getByRole('button', { name: `Pin ${name}` }).click();
-  await expect(side.getByRole('heading', { name: 'Pinned' })).toBeVisible();
   await expect(side.getByRole('button', { name: `Unpin ${name}` })).toBeVisible();
 
   await side.getByLabel('Search projects and goals').fill('zzz');
@@ -49,13 +48,13 @@ test('tasks show under Tasks, not Projects', async () => {
     env: { ...process.env, ORCH_HOME: tempDir('home-'), ORCH_TASKS_ROOT: tempDir('tasks-'), CLAUDE_BIN: s.opts.claudeBin, AGY_BIN: s.opts.agyBin },
   });
   const page = await app.firstWindow();
-  const side = page.getByRole('navigation', { name: 'Projects and past goals' });
+  const side = page.getByRole('navigation', { name: 'Runs' });
   await page.getByRole('button', { name: 'Project or folder' }).click();
   await page.getByRole('menuitem', { name: /Just a task/ }).click();
-  await page.getByLabel('What should get done?').fill('Rename photos by date');
-  await page.getByRole('button', { name: 'Make a plan' }).click();
+  await page.getByLabel('Your goal').fill('Rename photos by date');
+  await page.getByRole('button', { name: 'Plan it' }).click();
   await expect(side.getByRole('heading', { name: 'Tasks' })).toBeVisible();
   await expect(side.getByRole('button', { name: 'Rename photos by date' })).toBeVisible();
-  await expect(side.getByRole('heading', { name: 'Projects' })).toHaveCount(0);
+  await expect(side.getByRole('button', { name: /^Pin / })).toHaveCount(0);
   await app.close();
 });

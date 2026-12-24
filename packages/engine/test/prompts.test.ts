@@ -36,7 +36,7 @@ describe('prompts', () => {
     expect(b).toContain('/w/t1');
     expect(b).toContain('a.ts, b.ts');
     expect(b).toContain('npm test');
-    expect(b).toMatch(/Any other command is refused/);
+    expect(b).toMatch(/Any other command, also inside a pipe, is refused/);
     expect(b).toMatch(/don't try git, rm/);
     expect(b).toMatch(/HANDOFF\.md/);
     expect(b).toMatch(/JOB_STEPS\.md/);

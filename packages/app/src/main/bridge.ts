@@ -1,7 +1,8 @@
-import { app, ipcMain, Menu, shell, type WebContents } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from 'electron';
+import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { planOrReply, openRun, runDirOf, moveJob, type ChatTurn, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type Owner } from '@orchestrator/engine';
+import { planOrReply, openRun, runDirOf, savedStatus, moveJob, editJob, addJob, removeJob, discardPlan, handOver, jobDiff, pushCommand, type ChatTurn, type JobEdit, runAll, rerunJobs, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type GoalNote, type Owner } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -36,29 +37,48 @@ function historyFrom(v: unknown): ChatTurn[] {
     .map((t) => ({ who: t.who, text: t.text.slice(0, 4000) }));
 }
 
+/** A job as the user typed it. The engine trims and checks it. */
+function jobFrom(v: unknown): JobEdit {
+  const j = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  return {
+    title: String(j.title ?? '').slice(0, 500),
+    files: Array.isArray(j.files) ? j.files.map(String).slice(0, 100) : [],
+    doneCheck: typeof j.doneCheck === 'string' ? j.doneCheck : null,
+  };
+}
+const ownerFrom = (v: unknown): Owner => (v === 'agy' ? 'agy' : 'claude');
+
 /** Engine calls the renderer may make. Plan approval and merge approval both come from the user's clicks. */
 export function registerEngine(): void {
-  const gates = new Map<number, (yes: boolean) => void>();
+  const gates = new Map<number, { key: string; ids: string[]; answer: (yes: boolean) => void }>();
   let gateId = 0;
-  // The plan the user approved lives here, in main. The renderer only names the repo,
+  // The plan the user approved lives here, in main. The renderer only names the run,
   // so it can't swap in other jobs or done-checks (which run as shell commands).
   const plans = new Map<string, Plan>();
   const key = (dir: string) => (existsSync(dir) ? realpathSync(dir) : dir); // /tmp vs /private/tmp on macOS
-  const running = new Set<string>();
-  // One per folder with planning or a run going, for the Stop button.
+  const runKey = (dir: string, run: unknown) => `${key(dir)}\n${String(run)}`;
+  /** Runs that are going now, by project. One at a time in each. */
+  const running = new Map<string, string>();
+  // One per folder that is being planned in, and one per run that is going, for the Stop button.
   const stops = new Map<string, AbortController>();
-  const stoppable = async <T>(dir: string, f: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+  const stoppable = async <T>(id: string, f: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     const stop = new AbortController();
-    stops.set(key(dir), stop);
-    return f(stop.signal).finally(() => stops.get(key(dir)) === stop && stops.delete(key(dir)));
+    stops.set(id, stop);
+    return f(stop.signal).finally(() => stops.get(id) === stop && stops.delete(id));
   };
-  ipcMain.handle('stop', (_e, dir: string) => stops.get(key(dir))?.abort());
+  ipcMain.handle('stop', (_e, dir: string, run?: string) => stops.get(run ? runKey(dir, run) : key(dir))?.abort());
   // Agents run in their own process group, so they would outlive the app.
   app.on('will-quit', () => stops.forEach((s) => s.abort()));
-  const planFor = (dir: string) => {
-    const p = plans.get(key(dir));
+  const planFor = (dir: string, run: unknown) => {
+    const p = plans.get(runKey(dir, run));
     if (!p) throw new Error('No plan for this project. Make a plan first.');
     return p;
+  };
+
+  /** A plan that may still be changed: approving it locks it, also in the moment before its first job starts. */
+  const openPlan = (dir: string, run: unknown) => {
+    if (running.get(key(dir)) === runKey(dir, run)) throw new Error('This plan has already started.');
+    return planFor(dir, run);
   };
 
   const taskRoot = () => process.env.ORCH_TASKS_ROOT || tasksRoot();
@@ -68,7 +88,10 @@ export function registerEngine(): void {
     wrap(async () => preflight(await newTaskFolder(goal, taskRoot()))),
   );
   // Only folders this app planned in can be shown.
-  ipcMain.handle('folder:show', (_e, dir: string) => plans.has(key(dir)) && shell.openPath(dir));
+  const planned = (dir: string) => [...plans.keys()].some((k) => k.startsWith(`${key(dir)}\n`));
+  ipcMain.handle('folder:show', (_e, dir: string) => planned(dir) && shell.openPath(dir));
+  // Opens Terminal in that folder and runs nothing.
+  ipcMain.handle('folder:terminal', (_e, dir: string) => planned(dir) && process.platform === 'darwin' && execFile('open', ['-a', 'Terminal', key(dir)]));
 
   const remember = (repo: string) => {
     if (!key(repo).startsWith(key(taskRoot()) + '/')) rememberProject(repo);
@@ -83,20 +106,34 @@ export function registerEngine(): void {
   // Show a past run. Main reads its saved plan and holds it, so resuming or merging it works like any other run.
   ipcMain.handle('run:open', (_e, dir: string, run: unknown) =>
     wrap(async () => {
-      if (running.has(key(dir))) throw new Error('This project has a run going. Wait for it to finish first.');
-      const plan = await openRun(dir, String(run));
-      plans.set(key(dir), plan);
+      const id = runKey(dir, run);
+      const live = running.get(key(dir)) === id;
+      const plan = live ? planFor(dir, run) : await openRun(dir, String(run));
+      plans.set(id, plan);
       remember(dir);
-      return plan;
+      const gate = [...gates].find(([, g]) => g.key === id);
+      return { key: id, repo: key(dir), plan, live, gate: gate ? { id: gate[0], ids: gate[1].ids } : null };
     }),
   );
 
   // Sidebar: projects the user opened (pinned first) and task folders, each with the goals planned there.
+  const withStatus = (dir: string, goals: GoalNote[]) =>
+    goals.slice(0, 20).map((g) => {
+      if (!g.run) return g;
+      const id = runKey(dir, g.run);
+      const saved = savedStatus(dir, g.run);
+      const live = running.get(key(dir)) === id;
+      const asking = live && [...gates.values()].some((x) => x.key === id);
+      // Saved as running but not going now: the app quit in the middle of it.
+      return { ...g, status: asking ? ('asking' as const) : live ? ('running' as const) : saved === 'running' ? ('hold' as const) : saved };
+    });
   ipcMain.handle('sidebar:list', () => ({
     projects: listProjects()
       .filter((p) => existsSync(p.path))
-      .map((p) => ({ ...p, goals: readGoals(p.path).slice(0, 20) })),
-    tasks: listTasks(taskRoot()).slice(0, 30),
+      .map((p) => ({ ...p, goals: withStatus(p.path, readGoals(p.path)) })),
+    tasks: listTasks(taskRoot())
+      .slice(0, 30)
+      .map((t) => ({ ...t, goals: withStatus(t.path, t.goals) })),
   }));
   // Folders Claude Code and Antigravity already know about, to open with one click. Only folder names and
   // Antigravity's project files are read, never conversations or sign-ins.
@@ -105,76 +142,138 @@ export function registerEngine(): void {
     agy: agyProjects(process.env.ORCH_AGY_PROJECTS || undefined).slice(0, 6),
   }));
   ipcMain.handle('project:pin', (_e, path: string, pinned: boolean) => pinProject(path, pinned));
-  // Plan, reply, or change the plan main already holds ("edit"). The renderer never sends a plan itself.
+  // Plan, reply, or change the plan main already holds ("edit" names its run). The renderer never sends a plan itself.
   ipcMain.handle('plan:ask', (_e, dir: string, message: string, opts: unknown) =>
-    wrap(() => stoppable(dir, async (signal) => {
+    wrap(() => stoppable(key(dir), async (signal) => {
       const o = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
       const r = await planOrReply(dir, String(message), {
         agents: agentsFrom(o.agents),
         planner: o.planner === 'agy' ? 'agy' : 'claude',
         only: o.only === 'claude' || o.only === 'agy' ? o.only : undefined,
         history: historyFrom(o.history),
-        current: o.edit === true ? planFor(dir) : undefined,
+        current: o.edit ? openPlan(dir, o.edit) : undefined,
         signal,
       }).catch((e) => {
         if (signal.aborted) return null; // the user stopped it, so it's not an error
         throw e;
       });
-      if (r && 'plan' in r) plans.set(key(dir), r.plan);
+      if (r && 'plan' in r) plans.set(runKey(dir, r.plan.run), r.plan);
       return r;
     })),
   );
   // Hand a planned job to the other agent (drag and drop on the Plan screen).
-  ipcMain.handle('plan:move', (_e, dir: string, id: string, owner: string) =>
-    wrap(async () => moveJob(key(dir), planFor(dir), String(id), owner === 'agy' ? 'agy' : 'claude')),
+  ipcMain.handle('plan:move', (_e, dir: string, run: string, id: string, owner: string) =>
+    wrap(async () => moveJob(key(dir), openPlan(dir, run), String(id), ownerFrom(owner))),
+  );
+  // A done-check runs as a shell command, so a new one typed in the window is confirmed in a dialog from here,
+  // which nothing in the window can answer.
+  const okCheck = async (check: string | null, was: string | null = null) => {
+    if (!check?.trim() || check.trim() === was) return true;
+    const r = await dialog.showMessageBox({
+      type: 'question',
+      message: 'Use this command as the done check?',
+      detail: `${check.trim()}\n\nIt runs on this Mac when the job is finished.`,
+      buttons: ['Use it', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    return r.response === 0;
+  };
+  ipcMain.handle('plan:edit-job', (_e, dir: string, run: string, id: string, job: unknown) =>
+    wrap(async () => {
+      const plan = openPlan(dir, run);
+      const next = jobFrom(job);
+      if (!(await okCheck(next.doneCheck, plan.subtasks.find((s) => s.id === id)?.doneCheck))) return null;
+      return editJob(key(dir), openPlan(dir, run), String(id), next); // asked again: the dialog can stay open for a while
+    }),
+  );
+  ipcMain.handle('plan:add-job', (_e, dir: string, run: string, wave: number, job: unknown, owner: string) =>
+    wrap(async () => {
+      const next = jobFrom(job);
+      if (!(await okCheck(next.doneCheck))) return null;
+      return addJob(key(dir), openPlan(dir, run), Number(wave), { ...next, owner: ownerFrom(owner) });
+    }),
+  );
+  ipcMain.handle('plan:remove-job', (_e, dir: string, run: string, id: string) => wrap(async () => removeJob(key(dir), openPlan(dir, run), String(id))));
+  ipcMain.handle('plan:discard', (_e, dir: string, run: string) =>
+    wrap(async () => {
+      discardPlan(key(dir), openPlan(dir, run));
+      plans.delete(runKey(dir, run));
+    }),
   );
 
-  // Start the approved plan, or rerun the jobs a usage limit put on hold.
-  const runWith = (go: typeof runAll) => (e: Electron.IpcMainInvokeEvent, dir: string, agents: unknown) => {
-    const ui: WebContents = e.sender;
-    const send = (ev: EngineEvent) => !ui.isDestroyed() && ui.send('engine:event', ev);
-    return wrap(() => {
-      const plan = planFor(dir);
-      running.add(key(dir));
-      return stoppable(dir, (signal) => go(dir, plan, {
+  /** A Mac notification, only while no Cadre window is in front. Clicking it brings Cadre back. */
+  const tell = (title: string, plan: Plan) => {
+    if (BrowserWindow.getFocusedWindow() || !Notification.isSupported()) return;
+    const n = new Notification({ title, body: plan.goal.slice(0, 120) });
+    n.on('click', () => BrowserWindow.getAllWindows()[0]?.show());
+    n.show();
+  };
+
+  // Start the approved plan, or run some of its jobs again.
+  const runWith = (dir: string, run: string, agents: unknown, go: (plan: Plan, opts: Parameters<typeof runAll>[2]) => Promise<Plan>) => {
+    const id = runKey(dir, run);
+    // To whichever window is open: on a Mac the first one can be closed and a new one opened while a run goes on.
+    const send = (channel: string, v: object) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send(channel, { key: id, ...v }));
+    return wrap(async () => {
+      const plan = planFor(dir, run);
+      if (running.has(key(dir))) throw new Error('Another run in this project is still going. Start this one when it is done.');
+      running.set(key(dir), id);
+      return stoppable(id, (signal) => go(plan, {
         signal,
         agents: agentsFrom(agents),
-        onEvent: (ev) => {
-          send(ev);
-          if (ev.type === 'status' && !ui.isDestroyed()) ui.send('plan:update', plan);
+        onEvent: (event: EngineEvent) => {
+          send('engine:event', { event });
+          if (event.type === 'status') send('plan:update', { plan });
+          if (event.type === 'held') tell(event.reason, plan);
         },
         approveMergeBetweenWaves: (ids) =>
           new Promise<boolean>((resolve) => {
-            const id = ++gateId;
-            gates.set(id, resolve);
-            signal.addEventListener('abort', () => (gates.delete(id), resolve(false)));
-            ui.send('gate:between', { id, ids });
+            const gate = ++gateId;
+            gates.set(gate, { key: id, ids, answer: resolve });
+            signal.addEventListener('abort', () => (gates.delete(gate), resolve(false)));
+            send('gate:between', { gate: { id: gate, ids } });
+            tell('Cadre is waiting for you to merge', plan);
           }),
-      })).finally(() => running.delete(key(dir)));
+      })).finally(() => {
+        running.delete(key(dir));
+        send('run:end', { plan }); // a window that was reloaded or reopened isn't waiting for this call's answer
+        tell('The run is ready to review', plan);
+      });
     });
   };
-  ipcMain.handle('run:start', runWith(runAll));
-  ipcMain.handle('run:resume', runWith(resumeHeld));
+  ipcMain.handle('run:start', (_e, dir: string, run: string, agents: unknown) => runWith(dir, run, agents, (plan, opts) => runAll(dir, plan, opts)));
+  ipcMain.handle('run:again', (_e, dir: string, run: string, ids: unknown, owner: unknown, agents: unknown) =>
+    runWith(dir, run, agents, (plan, opts) => rerunJobs(dir, plan, { ids: Array.isArray(ids) ? ids.map(String) : [], owner: owner ? ownerFrom(owner) : undefined }, opts)),
+  );
+  // Give a job that is on hold to the other agent while the run is going.
+  ipcMain.handle('run:hand-over', (_e, dir: string, run: string, id: string, owner: string) => wrap(() => handOver(key(dir), planFor(dir, run), String(id), ownerFrom(owner))));
 
   ipcMain.handle('gate:answer', (_e, id: number, yes: boolean) => {
-    gates.get(id)?.(yes);
+    gates.get(id)?.answer(yes);
     gates.delete(id);
   });
 
-  ipcMain.handle('merge', (_e, dir: string, ids: string[]) =>
+  ipcMain.handle('merge', (_e, dir: string, run: string, ids: string[]) =>
     wrap(async () => {
-      const plan = planFor(dir);
+      const plan = planFor(dir, run);
+      if (running.has(key(dir))) throw new Error('A run in this project is still going. Merge when it is done.');
       await mergeApproved(dir, plan, ids);
       return plan;
     }),
   );
 
-  ipcMain.handle('review:read', (_e, repo: string, id: string) => {
-    const plan = plans.get(key(repo));
-    if (!plan || !/^t\d+$/.test(id)) return '';
-    const f = join(runDirOf(repo, plan), 'reviews', `${id}.md`);
-    return existsSync(f) ? readFileSync(f, 'utf8') : '';
+  // Everything there is to look at for one job: its changes, its reviews and its handoff.
+  ipcMain.handle('job:read', async (_e, dir: string, run: string, id: string) => {
+    const plan = plans.get(runKey(dir, run));
+    if (!plan || !/^t\d+$/.test(id)) return { files: [], review: '', before: '', handoff: '' };
+    const text = (name: string) => {
+      const f = join(runDirOf(key(dir), plan), name);
+      return existsSync(f) ? readFileSync(f, 'utf8') : '';
+    };
+    return { files: await jobDiff(key(dir), plan, id), review: text(`reviews/${id}.md`), before: text(`reviews/${id}.before.md`), handoff: text(`handoffs/${id}.md`) };
   });
+  ipcMain.handle('push:command', (_e, dir: string, run: string) => wrap(() => pushCommand(key(dir), planFor(dir, run).base)));
 
   // Meters. `agy usage` costs no quota; claude usage is summed from this repo's saved run files.
   ipcMain.handle('usage:read', async (_e, repo: string | null) => ({

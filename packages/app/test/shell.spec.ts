@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ready } from '../../engine/test/agents';
 
 function repo(dirty = false): string {
   const dir = mkdtempSync(join(tmpdir(), 'app-repo-'));
@@ -18,7 +19,7 @@ function repo(dirty = false): string {
 }
 
 async function launch(testRepo: string) {
-  const app = await electron.launch({ args: ['.', '--no-sandbox'], env: { ...process.env, ORCH_TEST_REPO: testRepo } });
+  const app = await electron.launch({ args: ['.', '--no-sandbox'], env: { ...process.env, ORCH_TEST_REPO: testRepo, ...ready() } });
   return { app, page: await app.firstWindow() };
 }
 
@@ -35,13 +36,13 @@ test('explains a repo with uncommitted changes', async () => {
   const { app, page } = await launch(repo(true));
   await page.getByRole('button', { name: 'Project or folder' }).click();
   await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
-  await expect(page.getByTestId('repo-status')).toContainText('uncommitted changes');
+  await expect(page.getByTestId('repo-error')).toContainText('uncommitted changes');
   await app.close();
 });
 
-test('shows the Cadre mark in the header and the greeting', async () => {
+test('shows the Cadre mark in the sidebar and the greeting', async () => {
   const { app, page } = await launch(repo());
-  await expect(page.locator('.bar svg.mark')).toBeVisible();
+  await expect(page.locator('.side-top svg.mark')).toBeVisible();
   await expect(page.locator('.greet svg.mark')).toBeVisible();
   await app.close();
 });

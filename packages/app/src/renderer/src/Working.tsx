@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 
 const WORDS = {
   planning: ['Plotting', 'Sketching', 'Scheming', 'Mapping', 'Untangling', 'Divvying', 'Brewing', 'Noodling'],
-  running: ['Hustling', 'Tinkering', 'Crafting', 'Wrangling', 'Cross-checking', 'Polishing', 'Hammering'],
 };
 
 /** Time since `start`, counting up every second. */
@@ -17,8 +16,9 @@ export function useElapsed(start: number): { secs: number; time: string } {
 }
 
 /** Live "still working" line: three dots, a playful word that changes, and seconds elapsed. */
-export function Working({ kind }: { kind: keyof typeof WORDS }) {
-  const [start] = useState(() => Date.now());
+export function Working({ kind, since }: { kind: keyof typeof WORDS; since?: number }) {
+  const [now] = useState(() => Date.now());
+  const start = since ?? now;
   const { secs, time } = useElapsed(start);
   const words = WORDS[kind];
   const word = words[Math.floor(secs / 3) % words.length];
