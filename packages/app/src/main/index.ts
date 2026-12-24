@@ -35,15 +35,15 @@ registerEngine();
 app.whenReady().then(() => {
   // The packaged app gets its icon from electron-builder; `npm run launch` would show Electron's in the Dock.
   if (!app.isPackaged) app.dock?.setIcon(join(__dirname, '../../assets/icon.png'));
-  // The only permission the window gets is the microphone, for the voice-typing waveform.
+  // The window gets the microphone, for the voice-typing waveform, and may put text on the clipboard (the Copy buttons), not read it.
   const micOnly = (permission: string, details?: { mediaTypes?: string[] }) =>
     permission === 'media' && (details?.mediaTypes ?? ['audio']).every((t) => t === 'audio');
   session.defaultSession.setPermissionRequestHandler((_wc, permission, done, details) => {
-    const ok = micOnly(permission, details as { mediaTypes?: string[] });
+    const ok = permission === 'clipboard-sanitized-write' || micOnly(permission, details as { mediaTypes?: string[] });
     if (ok && process.platform === 'darwin') systemPreferences.askForMediaAccess('microphone').then(done);
     else done(ok);
   });
-  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media');
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media' || permission === 'clipboard-sanitized-write');
   createWindow();
   app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow());
 });
