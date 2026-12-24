@@ -57,7 +57,7 @@ Read `docs/redesign/audit.md` and `docs/redesign/journeys.md` first and build on
 - The structure: screens and how you move between them.
 - Each screen: its layout (a simple text sketch), and its states: empty, loading, error, cap hit.
 - The key interactions.
-- A visual direction: colour, type, spacing, shape and motion, specific enough to build from. It should feel familiar to people who use Claude's app, with Cadre's own character. Keep words on screen to a minimum. Leave room for more than two agents, since more are planned.
+- A visual direction: colour, type, spacing, shape and motion, specific enough to build from. It should feel familiar to people who use Claude's app, with Cadre's own character. Keep words on screen to a minimum. Leave room for more than two agents, since more are planned. The logo is settled: the Handoff mark, a round C in two pieces, already in the header and greeting. Design around it.
 - Every change ranked must-have, should-have or nice-to-have, with a one-line reason.
 
 These rules stay in any design: plan approval comes first, merge approval comes last, the app never pushes, and it only runs the official `claude` and `agy` commands.
