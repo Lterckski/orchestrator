@@ -1,4 +1,5 @@
 export type Owner = 'claude' | 'agy';
+export const AGENT_NAMES: Record<Owner, string> = { claude: 'Claude', agy: 'Antigravity' };
 export type Status = 'planned' | 'working' | 'reviewed' | 'held' | 'failed' | 'merged';
 
 export interface Subtask {
@@ -16,6 +17,8 @@ export interface Subtask {
 export interface Plan {
   /** Names this run's saved folder and branches. Missing on plans from before runs were kept apart. */
   run?: string;
+  /** Set when the user picked one agent for everything: planning, jobs and reviews. */
+  only?: Owner;
   goal: string;
   base: string;
   baseSha: string;
@@ -24,8 +27,8 @@ export interface Plan {
 
 const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
-/** Check a plan the planner returned. Errors are plain sentences for the user. */
-export function validatePlan(raw: unknown, at: { base: string; baseSha: string }): { plan?: Plan; errors: string[] } {
+/** Check a plan the planner returned. Errors are plain sentences for the user. With `only`, that agent owns every job, whatever the planner said. */
+export function validatePlan(raw: unknown, at: { base: string; baseSha: string; only?: Owner }): { plan?: Plan; errors: string[] } {
   const errors: string[] = [];
   const r = raw as { goal?: unknown; subtasks?: unknown };
   if (!r || typeof r !== 'object' || !Array.isArray(r.subtasks)) return { errors: ['The plan has no list of subtasks.'] };
@@ -35,17 +38,18 @@ export function validatePlan(raw: unknown, at: { base: string; baseSha: string }
   const ids = new Set<string>();
   const subtasks: Subtask[] = [];
   for (const s of list) {
+    const owner = at.only ?? s?.owner;
     const id = String(s?.id ?? '');
     if (!/^t\d+$/.test(id)) errors.push(`Subtask id "${id}" should look like t1, t2, ...`);
     if (ids.has(id)) errors.push(`duplicate id ${id}`);
     ids.add(id);
-    if (s.owner !== 'claude' && s.owner !== 'agy') errors.push(`${id}: owner must be claude or agy, not "${String(s.owner)}"`);
+    if (owner !== 'claude' && owner !== 'agy') errors.push(`${id}: owner must be claude or agy, not "${String(owner)}"`);
     if (typeof s.title !== 'string' || !s.title.trim()) errors.push(`${id}: missing title`);
     if (!isStrList(s.files) || s.files.length === 0) errors.push(`${id}: list the files it may change`);
     const deps = isStrList(s.dependsOn) ? s.dependsOn : [];
     const check = typeof s.doneCheck === 'string' && s.doneCheck.trim() ? s.doneCheck.trim() : null;
     subtasks.push({
-      id, title: String(s.title ?? ''), owner: s.owner as Owner,
+      id, title: String(s.title ?? ''), owner: owner as Owner,
       files: isStrList(s.files) ? s.files : [], dependsOn: deps, doneCheck: check, status: 'planned',
     });
   }
@@ -66,7 +70,7 @@ export function validatePlan(raw: unknown, at: { base: string; baseSha: string }
     }
 
   if (errors.length) return { errors };
-  return { plan: { goal: String(r.goal ?? ''), base: at.base, baseSha: at.baseSha, subtasks }, errors };
+  return { plan: { goal: String(r.goal ?? ''), base: at.base, baseSha: at.baseSha, subtasks, ...(at.only && { only: at.only }) }, errors };
 }
 
 /** Subtasks that can start now: planned, with every dependency merged. */

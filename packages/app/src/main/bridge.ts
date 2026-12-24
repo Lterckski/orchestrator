@@ -102,6 +102,7 @@ export function registerEngine(): void {
       const r = await planOrReply(dir, String(message), {
         agents: agentsFrom(o.agents),
         planner: o.planner === 'agy' ? 'agy' : 'claude',
+        only: o.only === 'claude' || o.only === 'agy' ? o.only : undefined,
         history: historyFrom(o.history),
         current: o.edit === true ? planFor(dir) : undefined,
       });

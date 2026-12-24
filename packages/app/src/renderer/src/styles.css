@@ -92,10 +92,10 @@ button.primary:hover:not(:disabled) { background: #fff; }
 .box-foot .mic svg { color: var(--text-3); }
 .box-foot .mic:hover:not(:disabled) svg { color: var(--text); }
 .send { width: 32px; height: 32px; padding: 0; border-radius: 10px; display: grid; place-items: center; }
-.under { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 6px; }
-.agents { display: flex; gap: 2px; }
+.under { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 0 6px; }
+.agents { display: flex; margin-left: auto; gap: 2px; }
 .popover { position: relative; }
-button.quiet { background: none; box-shadow: none; color: var(--text-2); padding: 6px 10px; display: inline-flex; align-items: center; gap: 6px; }
+button.quiet { white-space: nowrap; background: none; box-shadow: none; color: var(--text-2); padding: 6px 10px; display: inline-flex; align-items: center; gap: 6px; }
 button.quiet:hover:not(:disabled), button.quiet[aria-expanded='true'] { background: var(--desk-raised); color: var(--text); }
 button.quiet svg { color: var(--text-4); }
 button.quiet .faint { margin-left: 2px; }
@@ -107,7 +107,7 @@ button.quiet .faint { margin-left: 2px; }
 .menu button .faint { font-size: 12px; }
 .menu button[aria-checked='true'] { color: var(--text); font-weight: 500; }
 .menu .check { position: absolute; right: 12px; top: 50%; translate: 0 -50%; color: var(--text-2); }
-.menu button[role='menuitemradio'] { position: relative; padding-right: 30px; }
+.menu button[role='menuitemradio'] { flex-direction: row; align-items: center; gap: 8px; position: relative; padding-right: 30px; }
 .menu-title { margin: 6px 10px 2px; font-weight: 600; }
 .menu-foot { margin: 6px 10px 4px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: 12px; max-width: 290px; line-height: 1.4; }
 .menu-cols { display: grid; grid-template-columns: minmax(150px, auto) 130px; gap: 4px; }
@@ -283,6 +283,7 @@ textarea:focus-visible { outline: none; }
 .stage-head.stacked .actions { padding-top: 0; }
 
 .lanes { gap: 20px; }
+.lanes.one, .office.one { grid-template-columns: 1fr; }
 .lane { border-radius: var(--r-lg); padding: 14px; gap: 10px; background: linear-gradient(180deg, var(--desk-raised), var(--desk) 120px); }
 .lane.claude, .lane.agy { box-shadow: 0 0 0 1px var(--rule); }
 .lane h3 { font-size: 13px; padding: 2px 6px 4px; }

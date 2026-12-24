@@ -13,7 +13,7 @@ const SAY: Record<Mood, string> = {
 };
 
 /** One pixel workstation. All motion is CSS on transform/opacity, keyed off data-mood. */
-function Station({ owner, desk }: { owner: Owner; desk: Desk }) {
+function Station({ owner, desk, alone }: { owner: Owner; desk: Desk; alone: boolean }) {
   return (
     <figure className={`station ${owner}`} data-testid={`desk-${owner}`} data-mood={desk.mood}>
       <svg viewBox="0 0 48 32" shapeRendering="crispEdges" aria-hidden>
@@ -85,7 +85,7 @@ function Station({ owner, desk }: { owner: Owner; desk: Desk }) {
           <i className={`dot ${owner}`} aria-hidden /> {NAMES[owner]}
         </span>
         <span className="mood" data-testid={`mood-${owner}`}>
-          {desk.held && desk.mood === 'held' ? `${SAY.held}: ${desk.held}` : SAY[desk.mood]}
+          {desk.held && desk.mood === 'held' ? `${SAY.held}: ${desk.held}` : alone && desk.mood === 'reviewing' ? 'Reviewing its work' : SAY[desk.mood]}
         </span>
         <span className="faint jobs">{desk.on.length ? desk.on.join(' · ') : `${desk.finished} finished`}</span>
       </figcaption>
@@ -139,7 +139,7 @@ function Seat({ owner, desk, plan }: { owner: Owner; desk: Desk; plan: Plan }) {
   };
   return (
     <div className={`seat ${owner}`}>
-      <Station owner={owner} desk={desk} />
+      <Station owner={owner} desk={desk} alone={!!plan.only} />
       <div className="seat-jobs" data-testid={`live-${owner}`}>
         {desk.on.map((job) => (
           <LiveJob key={job} title={titleOf(job)} live={desk.live[job]} />
@@ -149,12 +149,13 @@ function Seat({ owner, desk, plan }: { owner: Owner; desk: Desk; plan: Plan }) {
   );
 }
 
-/** Live view of both agents at their desks. */
+/** Live view of the agents at their desks: both, or the one the plan uses. */
 export function Office({ desks, plan }: { desks: Desks; plan: Plan }) {
   return (
-    <div className="office" aria-label="Office view">
-      <Seat owner="claude" desk={desks.claude} plan={plan} />
-      <Seat owner="agy" desk={desks.agy} plan={plan} />
+    <div className={`office${plan.only ? ' one' : ''}`} aria-label="Office view">
+      {(['claude', 'agy'] as const).filter((o) => !plan.only || o === plan.only).map((o) => (
+        <Seat key={o} owner={o} desk={desks[o]} plan={plan} />
+      ))}
     </div>
   );
 }
