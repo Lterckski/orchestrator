@@ -1,4 +1,4 @@
-import { ipcMain, Menu, shell, type WebContents } from 'electron';
+import { app, ipcMain, Menu, shell, type WebContents } from 'electron';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { planOrReply, openRun, runDirOf, moveJob, type ChatTurn, runAll, resumeHeld, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type Owner } from '@orchestrator/engine';
@@ -53,6 +53,8 @@ export function registerEngine(): void {
     return f(stop.signal).finally(() => stops.get(key(dir)) === stop && stops.delete(key(dir)));
   };
   ipcMain.handle('stop', (_e, dir: string) => stops.get(key(dir))?.abort());
+  // Agents run in their own process group, so they would outlive the app.
+  app.on('will-quit', () => stops.forEach((s) => s.abort()));
   const planFor = (dir: string) => {
     const p = plans.get(key(dir));
     if (!p) throw new Error('No plan for this project. Make a plan first.');

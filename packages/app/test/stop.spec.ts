@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setup, two } from '../../engine/test/agents';
 import { tempDir } from '../../engine/test/fakes';
@@ -79,4 +79,15 @@ test('stopping at the merge question between waves merges nothing', async () => 
   await expect(page.getByText('stopped before it started')).toBeVisible();
   expect(existsSync(join(s.repo, 't1.txt'))).toBe(false);
   await app.close();
+});
+
+test('quitting the app stops the agents too', async () => {
+  const s = setup(two);
+  writeFileSync(join(s.bins, 'claude.delay'), '3');
+  const { app, page } = await launch(s);
+  await page.getByRole('button', { name: 'Approve and start' }).click();
+  await expect.poll(() => readdirSync(s.bins)).toContain('started.t1');
+  await app.close();
+  await new Promise((r) => setTimeout(r, 4000));
+  expect(existsSync(join(s.bins, 'claude.done'))).toBe(false);
 });
