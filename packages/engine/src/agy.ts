@@ -17,6 +17,8 @@ export interface AgyRun {
   timeoutMs?: number;
   /** Model and effort the user picked for agy. */
   settings?: AgentSettings;
+  /** Each line of agy's output, as it arrives. */
+  onLine?: (line: string) => void;
 }
 
 const READ_ONLY = ['ls', 'cat', 'head', 'tail', 'grep', 'find', 'wc', 'pwd'];
@@ -40,46 +42,62 @@ export async function runAgy(run: AgyRun): Promise<AgentResult> {
   const mode = run.kind === 'task' ? 'accept-edits' : 'plan';
   const args = [
     '-p', run.prompt,
-    '--output-format', 'json',
+    '--output-format', 'stream-json',
     '--mode', mode,
     '--settings', agySettings(run.kind, run.allowCommand),
     '--print-timeout', '20m',
     ...agentFlags(run.settings),
   ];
   const start = new Date().toISOString();
-  let r = await runProcess(bin, args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 25 * 60_000 });
+  let r = await runProcess(bin, args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 25 * 60_000, onLine: run.onLine });
   // Fall back to the installer's default location when agy isn't on PATH.
   if (r.code === 127 && !run.bin && !process.env.AGY_BIN) {
-    r = await runProcess(join(homedir(), '.local/bin/agy'), args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 25 * 60_000 });
+    r = await runProcess(join(homedir(), '.local/bin/agy'), args, { cwd: run.worktree, timeoutMs: run.timeoutMs ?? 25 * 60_000, onLine: run.onLine });
   }
 
-  let parsed: { status?: string; response?: string; error?: string } = {};
-  try {
-    parsed = JSON.parse(r.stdout);
-  } catch {
-    /* not JSON: handled below */
-  }
+  const { result: parsed, other } = parseStream(r.stdout);
   let status = parsed.status ?? 'UNKNOWN';
   const response = parsed.response ?? '';
   // agy reports SUCCESS even when a refused command made it stop with no answer.
   if (status === 'SUCCESS' && !response.trim()) status = 'EMPTY';
-  const denied = r.stderr.includes('auto-denied');
+  const denied = r.stderr.includes('auto-denied') || (parsed.denied_actions?.length ?? 0) > 0;
 
   let outcome: AgentResult['outcome'];
   if (r.code === 0 && status === 'SUCCESS') outcome = 'done';
-  // Look for limit wording only in agy's own error text, never in the job's answer.
-  else if (CAP_PATTERN.test(`${parsed.status ? parsed.error ?? '' : r.stdout}\n${r.stderr}`)) outcome = 'cap';
+  // Look for limit wording only in agy's own error text, never in the job's answer or its streamed work.
+  else if (CAP_PATTERN.test(`${parsed.status ? JSON.stringify(parsed.error ?? '') : other}\n${r.stderr}`)) outcome = 'cap';
   else outcome = 'failed';
 
   const runs = join(run.stateDir, 'runs');
   mkdirSync(runs, { recursive: true });
-  writeFileSync(join(runs, `${run.id}.${run.kind}.json`), r.stdout);
+  writeFileSync(join(runs, `${run.id}.${run.kind}.json`), parsed.status ? JSON.stringify(parsed) : r.stdout);
   writeFileSync(join(runs, `${run.id}.${run.kind}.err`), r.stderr);
   appendLedger(run.stateDir, {
     id: run.id, agent: 'agy', kind: run.kind, start, end: new Date().toISOString(),
     outcome, cap_hit: outcome === 'cap', agy_status: status, denied,
   });
   return { outcome, response, status, denied, rawOut: r.stdout, rawErr: r.stderr };
+}
+
+type AgyResult = { status?: string; response?: string; error?: unknown; denied_actions?: unknown[] };
+
+/** Split agy's stream-json output into the final result and the lines that aren't events. Also accepts plain json. */
+function parseStream(stdout: string): { result: AgyResult; other: string } {
+  let result: AgyResult = {};
+  const other: string[] = [];
+  for (const line of stdout.split('\n')) {
+    let msg: (AgyResult & { event?: string; result?: AgyResult }) | null = null;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      /* not a JSON line */
+    }
+    if (msg?.event === 'result') result = msg.result ?? {};
+    else if (msg?.event) continue;
+    else if (msg?.status) result = msg;
+    else other.push(line);
+  }
+  return { result, other: other.join('\n') };
 }
 
 /** The models `agy models` lists for this account (one name per line; headings and notes skipped). Empty if agy fails. */

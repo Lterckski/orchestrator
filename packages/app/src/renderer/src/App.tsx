@@ -368,7 +368,7 @@ export function App() {
                 {n}
               </p>
             ))}
-            {view === 'office' ? <Office desks={desks} only={plan.only} /> : <Lanes plan={plan} activity={activity} />}
+            {view === 'office' ? <Office desks={desks} plan={plan} /> : <Lanes plan={plan} activity={activity} />}
             {gate && (
               <div className="gate" role="dialog" aria-label="Merge before the next wave">
                 <p>

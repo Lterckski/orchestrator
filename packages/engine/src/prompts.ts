@@ -1,4 +1,5 @@
 import { AGENT_NAMES, type Owner, type Plan, type Subtask } from './plan.js';
+import { STEPS_FILE } from './progress.js';
 
 /** Planner prompt for `claude -p` in plan mode, run at the top of the user's repo. */
 /** One message in the chat with the planner. */
@@ -62,10 +63,12 @@ Done when: ${s.doneCheck ? `\`${s.doneCheck}\` passes` : 'a reviewer can confirm
 
 Rules:
 - Follow CLAUDE.md or AGENTS.md in this folder if present.
-- Change only the files listed above, and only inside this folder.
+- Change only the files listed above (and ${STEPS_FILE} and HANDOFF.md, see below), and only inside this folder.
 - Commands: you may run read-only ones (ls, cat, head, tail, grep, find, wc, pwd)${s.doneCheck ? ` and \`${s.doneCheck}\`` : ''}. Any other command is refused and ends your job, so don't try git, rm, curl, wget, sudo or installs. Do not commit or push.
 - Do the work yourself. Do not start other agents or sessions.
 - Stop when the task is done${s.doneCheck ? ` and \`${s.doneCheck}\` passes` : ''}. Do not add features that were not asked for.
+
+First step: write ${STEPS_FILE} in this folder with 3 to 6 short steps for this task, one per line, like "- [ ] Read how sign-in works". The user watches this file while you work, so change a step to "- [x]" as soon as it is done, before you start the next one. Then carry on with the task.
 
 Last step: write HANDOFF.md in this folder with three short sections: what you did, what you left undone, and anything the reviewer must know.`;
 }

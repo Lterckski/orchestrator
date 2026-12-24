@@ -5,7 +5,7 @@ import { fakeBin, tempDir } from './fakes.js';
 
 // Fake agents. Plan mode = review (or planning, for claude). Otherwise do the task:
 // create "<id>.txt" written by the agent, and HANDOFF.md. Behaviour knobs are files in the bin folder.
-const common = (name: string, planFlag: string, wrap: (text: string) => string) => `
+const common = (name: string, planFlag: string, wrap: (text: string) => string, tool: string) => `
 bins=$(dirname "$0")
 [ -f "$bins/${name}.signed-out" ] && { [ "$1" = usage ] || [ "$1" = auth ]; } && exit 1
 [ "$1" = auth ] && exit 0
@@ -25,13 +25,19 @@ touch "$bins/started.$id"
 # Barrier: wait (up to 5s) until N jobs have started, to prove they run side by side.
 want=$(cat "$bins/barrier" 2>/dev/null || echo 1); i=0
 while [ "$(ls "$bins" | grep -c '^started\.')" -lt "$want" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+# steps: write a step list and report a tool call, then hold for that many seconds.
+if [ -f "$bins/steps" ]; then
+  printf -- '- [x] Read the code\\n- [ ] Write %s.txt\\n- [ ] Check it\\n' "$id" > JOB_STEPS.md
+  echo '${tool}'
+  sleep "$(cat "$bins/steps")"
+fi
 echo ${name} >> "$id.txt"
 echo "did $id" > HANDOFF.md
 echo $id >> "$bins/${name}.done"
 printf '%s' '${wrap('done')}'
 `;
-const claudeBody = common('claude', '--permission-mode plan', (t) => `{"type":"result","subtype":"success","is_error":false,"result":"${t}","total_cost_usd":0.25}`);
-const agyBody = common('agy', '--mode plan', (t) => `{"status":"SUCCESS","response":"${t}"}`);
+const claudeBody = common('claude', '--permission-mode plan', (t) => `{"type":"result","subtype":"success","is_error":false,"result":"${t}","total_cost_usd":0.25}`, `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"Bash","input":{"command":"npm test"}}]}}`);
+const agyBody = common('agy', '--mode plan', (t) => `{"status":"SUCCESS","response":"${t}"}`, `{"event":"step_update","step_update":{"state":"ACTIVE","step_type":"tool","tool_name":"write_to_file","tool_info":{"name":"write_to_file","parameters":{"TargetFile":"/w/notes.md"}}}}`);
 
 export function setup(subtasks: object[]) {
   const repo = tempDir('repo-');

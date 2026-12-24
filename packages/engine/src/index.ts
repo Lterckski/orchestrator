@@ -7,6 +7,7 @@ export * from './projects.js';
 export * from './git.js';
 export * from './ledger.js';
 export * from './types.js';
+export * from './progress.js';
 export { main as runCli, report } from './cli.js';
 export * from './usage.js';
 export * from './tasks.js';
