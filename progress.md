@@ -16,3 +16,6 @@
 ## 2026-12-15
 - Public name chosen: Cadre. App name, window title, header, Mac appId and README now say Cadre. The repo, the `@orchestrator/*` packages, the `orchestrator` CLI, `window.orchestrator`, the `orchestrator/` run folder and `~/Orchestrator/tasks` keep the old name for now, so open branches merge cleanly and existing runs are still found.
 - Start screen redesign: a greeting, one centered goal box, and under it a "Project or folder" menu (choose a folder, or Just a task) plus a model and effort picker for each agent. No folder picked means the goal runs as a task. Picks are kept in localStorage and reach every claude/agy plan, job and review as `--model` / `--effort` (engine `agentFlags`, which drops any value that isn't a plain name). agy's model list comes from `agy models`, asked only when its picker opens.
+
+## 2026-12-24
+- Reopen past runs (issue #13): every run now has its own folder, `orchestrator/history/<run>/` (plan, briefs, handoffs, reviews), and its own branches, `orch/<run>/<id>`. Clicking a past goal in the sidebar shows that run: the plan to approve if it never started, otherwise the board, reviews and what can still be merged or resumed. "Plan again" fills the goal in for a new plan. Goals from before this change have no saved run, so they still just fill in the goal box.
