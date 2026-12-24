@@ -38,6 +38,7 @@ export function ReviewScreen({ page, plan, repo, usage, picked, setPicked, onMer
   const ticked = (s: Subtask) => s.status === 'reviewed' && (ticks[s.id] ?? passed(s));
   const chosen = jobs.filter(ticked);
   const ready = jobs.filter(passed).length;
+  const look = jobs.filter((s) => s.status === 'reviewed').length;
   const unfinished = plan.subtasks.filter((s) => s.status === 'held' || s.status === 'failed');
   const wave = page.gate && waves(plan.subtasks).findIndex((w) => w.some((s) => page.gate!.ids.includes(s.id))) + 1;
   const target = page.isTask ? 'your task folder' : plan.base;
@@ -52,7 +53,7 @@ export function ReviewScreen({ page, plan, repo, usage, picked, setPicked, onMer
       ))}
       <div className="review">
         <div className="review-list">
-          <h2>{wave ? `Wave ${wave}` : ready ? `${ready} ready to merge` : 'Nothing ready to merge'}</h2>
+          <h2>{wave ? `Wave ${wave}` : ready ? `${ready} ready to merge` : look ? `${look} to look at` : left.length ? 'Nothing to merge yet' : 'All merged'}</h2>
           {jobs.map((s) => {
             const say = sayJob(s, plan, page.desks, usage);
             return (

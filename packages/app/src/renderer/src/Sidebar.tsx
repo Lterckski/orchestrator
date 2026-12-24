@@ -16,7 +16,7 @@ const STATUS: Record<Status, { icon: string; word: string; tone: string }> = {
   plan: { icon: '○', word: 'Plan', tone: 'run' },
   running: { icon: '●', word: 'Running', tone: 'run' },
   asking: { icon: '●', word: 'Your turn', tone: 'warn' },
-  ready: { icon: '◆', word: 'Ready', tone: 'pass' },
+  ready: { icon: '◆', word: 'Review', tone: 'pass' },
   hold: { icon: '‖', word: 'On hold', tone: 'warn' },
   merged: { icon: '✓', word: '', tone: 'wait' },
 };
