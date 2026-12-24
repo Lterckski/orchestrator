@@ -12,6 +12,7 @@ test('the chosen model and effort reach claude and agy, and are remembered', asy
   const app = await electron.launch({ args: ['.', '--no-sandbox'], env });
   const page = await app.firstWindow();
   await page.evaluate(() => localStorage.removeItem('agents'));
+  await page.reload(); // the app reads the saved picks as it opens
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)$/);
   await expect(page.getByText('Two agents')).toHaveCount(0);

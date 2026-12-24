@@ -3,7 +3,7 @@
 The engine under the orchestrator app. Give it a coding goal and it:
 
 1. Asks Claude Code, read-only, for a plan of 2 to 6 subtasks, each owned by `claude` or `agy`. You approve it.
-2. Runs each wave of subtasks at the same time, each in its own git worktree on a branch `orch/<id>`.
+2. Runs each wave of subtasks at the same time, each in its own git worktree on a branch `orch/<run>/<id>`.
 3. Has the other side review each change (Claude reviews agy's work, agy reviews Claude's). On "changes", the author gets one fix round.
 4. Shows you the results and merges only the subtasks you approve. It never pushes.
 
@@ -25,7 +25,7 @@ orchestrator start "add a settings page and tests for it"
 orchestrator status
 ```
 
-Everything a run produces goes in `orchestrator/` inside your repo (git ignores it): `plan.json`, `plan.md`, briefs, handoffs, reviews, raw runs and `ledger.jsonl`.
+Everything a run produces goes in `orchestrator/` inside your repo (git ignores it): the current plan (`plan.json`, `plan.md`), raw runs and `ledger.jsonl`. Each run also keeps its own plan, briefs, handoffs and reviews in `orchestrator/history/<run>/`, so an older run can be reopened and merged later.
 
 Set `CLAUDE_BIN` or `AGY_BIN` if those commands aren't on your PATH.
 

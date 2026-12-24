@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { makePlan, runAll, resumeHeld, mergeApproved, loadPlan, type EngineEvent, type EngineOptions } from './orchestrate.js';
+import { makePlan, runDirOf, runAll, resumeHeld, mergeApproved, loadPlan, type EngineEvent, type EngineOptions } from './orchestrate.js';
 import { renderPlanMd, type Plan } from './plan.js';
 import { readLedger } from './ledger.js';
 import { stateDirOf } from './git.js';
@@ -42,7 +42,7 @@ export function report(repo: string, plan: Plan): string {
     ...plan.subtasks.filter((s) => s.note).map((s) => `${s.id}: ${s.note}`),
     '',
     `Runs: claude ${runs('claude')}, agy ${runs('agy')}${caps.length ? `. Usage limit hit by: ${[...new Set(caps)].join(', ')}` : ''}`,
-    `Reviews are in ${join(stateDirOf(repo), 'reviews')}`,
+    `Reviews are in ${join(runDirOf(repo, plan), 'reviews')}`,
   ].join('\n');
 }
 
@@ -66,7 +66,7 @@ async function finish(io: Io, cwd: string, plan: Plan): Promise<number> {
   const a = await io.ask(`Merge ${ready.join(', ')} into ${plan.base}? (y = all, n = none, or list ids like "t1 t3") `);
   const pick = yes(a) ? ready : a.split(/[\s,]+/).filter((id) => ready.includes(id));
   if (!pick.length) {
-    io.print('Nothing was merged. The work stays on the orch/<id> branches.');
+    io.print('Nothing was merged. The work stays on its orch/ branches.');
     return 0;
   }
   await mergeApproved(cwd, plan, pick);
