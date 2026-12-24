@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { makePlan, runDirOf, runAll, resumeHeld, mergeApproved, loadPlan, type EngineEvent, type EngineOptions } from './orchestrate.js';
-import { renderPlanMd, type Plan } from './plan.js';
+import { AGENT_NAMES, renderPlanMd, type Plan } from './plan.js';
 import { readLedger } from './ledger.js';
 import { stateDirOf } from './git.js';
 
@@ -15,6 +15,7 @@ export interface Io {
 
 const USAGE = `Usage:
   orchestrator start "<goal>"   plan the goal, ask you, run Claude and agy side by side, ask before merging
+    --only claude|agy           use one agent for everything: start --only claude "<goal>"
   orchestrator status           show the current plan and run totals
   orchestrator resume           run the jobs a usage limit put on hold, once your usage has refilled
 
@@ -91,15 +92,16 @@ export async function main(argv: string[], io: Io, opts: EngineOptions = {}, cwd
       io.print(`Resuming ${held.join(', ')}...`);
       return await finish(io, cwd, await resumeHeld(cwd, plan, runOptions(io, plan, opts)));
     }
-    if (cmd !== 'start' || !rest.join(' ').trim()) {
+    const only = cmd === 'start' && rest[0] === '--only' ? (rest.splice(0, 2)[1] ?? '') : undefined;
+    if (cmd !== 'start' || !rest.join(' ').trim() || (only !== undefined && only !== 'claude' && only !== 'agy')) {
       io.print(USAGE);
       return cmd ? 1 : 0;
     }
     const goal = rest.join(' ').trim();
     if (process.env.CLAUDECODE)
       io.print('Note: this is running inside a Claude Code session. Claude jobs started from here may be refused file edits. For real runs, start orchestrator from your own Terminal.');
-    io.print('Planning with Claude (read-only)...');
-    const plan = await makePlan(cwd, goal, opts);
+    io.print(`Planning with ${AGENT_NAMES[only ?? 'claude']} (read-only)...`);
+    const plan = await makePlan(cwd, goal, { ...opts, only });
     io.print(renderPlanMd(plan));
     if (!yes(await io.ask('Start these jobs? (y/n) '))) {
       io.print('Nothing was started. The plan is saved in orchestrator/plan.md.');

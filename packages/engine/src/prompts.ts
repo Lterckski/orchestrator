@@ -1,4 +1,4 @@
-import type { Plan, Subtask } from './plan.js';
+import { AGENT_NAMES, type Owner, type Plan, type Subtask } from './plan.js';
 
 /** Planner prompt for `claude -p` in plan mode, run at the top of the user's repo. */
 /** One message in the chat with the planner. */
@@ -6,14 +6,20 @@ export interface ChatTurn {
   who: 'you' | 'claude' | 'agy';
   text: string;
 }
-const WHO: Record<ChatTurn['who'], string> = { you: 'You', claude: 'Claude', agy: 'Antigravity' };
+const WHO: Record<ChatTurn['who'], string> = { you: 'You', ...AGENT_NAMES };
 
-export function planPrompt(goal: string, ctx: { history?: ChatTurn[]; current?: Plan } = {}): string {
+export function planPrompt(goal: string, ctx: { history?: ChatTurn[]; current?: Plan; only?: Owner } = {}): string {
   const chat = ctx.history?.length ? `\nThe conversation so far:\n${ctx.history.map((t) => `${WHO[t.who]}: ${t.text}`).join('\n')}\n` : '';
   const current = ctx.current
     ? `\nChange the current plan as the latest message asks. Keep the subtasks it doesn't mention as they are, ids included where you can. The current plan:\n\`\`\`json\n${JSON.stringify({ goal: ctx.current.goal, subtasks: ctx.current.subtasks.map(({ status: _s, ...t }) => t) }, null, 2)}\n\`\`\`\n`
     : '';
-  return `You are planning work for two coding agents that will run at the same time, each in its own git worktree of this repository: Claude Code ("claude") and Google Antigravity ("agy").
+  const team = ctx.only
+    ? `You are planning work for one coding agent, ${AGENT_NAMES[ctx.only]} ("${ctx.only}"). It runs several subtasks at the same time, each in its own git worktree of this repository.`
+    : 'You are planning work for two coding agents that will run at the same time, each in its own git worktree of this repository: Claude Code ("claude") and Google Antigravity ("agy").';
+  const ownerRule = ctx.only
+    ? `Every subtask's owner is "${ctx.only}".`
+    : 'owner: multi-file features and refactors -> "claude"; self-contained modules, tests, docs, boilerplate -> "agy". Then balance so both have work in the first wave when a subtask could go either way.';
+  return `${team}
 ${chat}${current}
 Latest message: ${goal}
 
@@ -24,14 +30,14 @@ Read only what you need to plan (README, CLAUDE.md or AGENTS.md, the files the g
 Rules for the plan:
 - 2 to 6 subtasks, ids t1, t2, ... in order.
 - Subtasks that could run at the same time MUST NOT change the same file. If two need the same file, make one depend on the other.
-- owner: multi-file features and refactors -> "claude"; self-contained modules, tests, docs, boilerplate -> "agy". Then balance so both have work in the first wave when a subtask could go either way.
+- ${ownerRule}
 - doneCheck: one shell command that proves the subtask works (for example "npm test"), or null when only a review can check it. It must not use git, rm, curl, wget or sudo.
 
 Otherwise reply with only this JSON in a \`\`\`json block, nothing else:
 {
   "goal": "<the goal>",
   "subtasks": [
-    { "id": "t1", "title": "<short imperative>", "owner": "claude" | "agy", "files": ["<path>", ...], "dependsOn": ["<id>", ...], "doneCheck": "<command>" | null }
+    { "id": "t1", "title": "<short imperative>", "owner": ${ctx.only ? `"${ctx.only}"` : '"claude" | "agy"'}, "files": ["<path>", ...], "dependsOn": ["<id>", ...], "doneCheck": "<command>" | null }
   ]
 }`;
 }
