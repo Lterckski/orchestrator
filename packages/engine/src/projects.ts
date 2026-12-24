@@ -5,7 +5,7 @@ import { stateDirOf } from './git.js';
 import { tasksRoot } from './tasks.js';
 
 export type Project = { path: string; pinned: boolean; lastUsed: number };
-export type GoalNote = { at: string; goal: string };
+export type GoalNote = { at: string; goal: string; /** The saved run, if there is one to reopen. */ run?: string };
 
 const file = (home: string) => join(home, 'projects.json');
 
@@ -44,10 +44,10 @@ export function pinProject(path: string, pinned: boolean, home = orchHome()): vo
 }
 
 /** Each goal planned in a repo, kept beside its other run files. */
-export function noteGoal(repo: string, goal: string): void {
+export function noteGoal(repo: string, goal: string, run?: string): void {
   const state = stateDirOf(repo);
   mkdirSync(state, { recursive: true });
-  appendFileSync(join(state, 'goals.jsonl'), JSON.stringify({ at: new Date().toISOString(), goal }) + '\n');
+  appendFileSync(join(state, 'goals.jsonl'), JSON.stringify({ at: new Date().toISOString(), goal, run }) + '\n');
 }
 
 export function readGoals(repo: string): GoalNote[] {
