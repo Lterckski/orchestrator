@@ -22,6 +22,11 @@ refused() { [ -f "$bins/${name}.refused" ] && { echo 'auto-denied' >&2; printf '
 case "$*" in
   *"${planFlag}"*)
     if printf '%s' "$prompt" | grep -q 'You are planning'; then [ -f "$bins/plan.delay" ] && sleep "$(cat "$bins/plan.delay")"; cat "$bins/plan.response"; exit 0; fi
+    if printf '%s' "$prompt" | grep -q 'You are answering'; then
+      [ -f "$bins/${name}.cap" ] && { echo "RESOURCE_EXHAUSTED: quota" >&2; exit 1; }
+      [ -f "$bins/answer.delay" ] && sleep "$(cat "$bins/answer.delay")"
+      refused; printf '%s' '${wrap('It is a small file.')}'; exit 0
+    fi
     refused
     if printf '%s' "$prompt" | grep -q 'You are checking'; then
       ls > "$bins/together.files"; v=$(cat "$bins/together" 2>/dev/null || echo 'VERDICT: PASS')

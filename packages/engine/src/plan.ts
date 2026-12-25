@@ -14,6 +14,8 @@ export interface Subtask {
   note?: string;
   /** The merge commit, once merged. */
   commit?: string;
+  /** Changes the user asked for in the chat. Every later brief and review carries them. `done` once an agent has worked on it. */
+  asks?: { text: string; done?: boolean }[];
   /** Another fix or review of work that was already reviewed. If it is cut off, the job goes back to reviewed and to this owner. */
   fixing?: Owner;
 }
@@ -46,6 +48,9 @@ export interface Plan {
 export const MAX_JOBS = 6;
 
 const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+
+/** Changes the user asked for that no agent has worked on yet. */
+export const newAsks = (s: Pick<Subtask, 'asks'>) => (s.asks ?? []).filter((a) => !a.done);
 
 /** Check a plan the planner returned. Errors are plain sentences for the user. With `only`, that agent owns every job, whatever the planner said. */
 export function validatePlan(raw: unknown, at: { base: string; baseSha: string; only?: Owner }): { plan?: Plan; errors: string[] } {

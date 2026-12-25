@@ -1,4 +1,5 @@
 export * from './orchestrate.js';
+export * from './chat.js';
 export * from './plan.js';
 export * from './edit.js';
 export * from './diff.js';
