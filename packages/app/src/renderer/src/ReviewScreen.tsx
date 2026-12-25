@@ -6,6 +6,7 @@ import type { Desks } from './desks';
 import { early, finished, onNow, passed, plural, reviewOf, sayJob, waves, whyNot } from './jobs';
 import type { Page } from './pages';
 import { OutBanner, Together, withoutVerdict } from './RunScreen';
+import { PreviewButton } from './Preview';
 import { Prose, Segments } from './Ui';
 import { useJob } from './useJob';
 
@@ -45,6 +46,8 @@ export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked
   const look = jobs.filter((s) => s.status === 'reviewed').length;
   const unfinished = plan.subtasks.filter((s) => s.status === 'held' || s.status === 'failed');
   const wave = page.gate && waves(plan.subtasks).findIndex((w) => w.some((s) => page.gate!.ids.includes(s.id))) + 1;
+  // What the button would merge. With nothing ticked, or between waves, the job that is open.
+  const show = chosen.length && !live ? chosen : cur?.status === 'reviewed' ? [cur] : [];
   const target = page.isTask ? 'your task folder' : plan.base;
 
   return (
@@ -86,6 +89,7 @@ export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked
       </div>
       <footer className="review-foot">
         <span className="faint grow">{page.isTask ? 'Saves on this Mac only.' : 'Merges on this Mac only. Cadre never pushes.'}</span>
+        {show.length > 0 && <PreviewButton disabled={merging} repo={repo} run={plan.run ?? ''} ids={show.map((s) => s.id)} base={plan.base} isTask={page.isTask} />}
         {live ? (
           <button className="primary" onClick={onBackToRun}>
             Back to the run

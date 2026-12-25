@@ -56,3 +56,7 @@
 - When two or more jobs are done, Cadre combines them in a separate worktree, runs their checks there and has one agent read whether they work together. The result shows on the Run, Review and Done screens, and the job that has to change can be sent back with "Ask for the fix". This costs one extra agent run per goal.
 - A job stopped by a refused command gets one more go on top of its work before it counts as failed.
 - Tested with fake agents only: 174 engine tests, 65 app tests.
+
+## 2026-12-25 (browser preview)
+- A Preview button on Review and Done opens what a run made in a browser inside Cadre. On Review it shows the ticked jobs together before anything is merged (with none ticked, or between waves, the job that is open); on Done, the project as it is now. HTML files open right away. A project with a `dev` or `start` script is started after a yes in a dialog, and stopped when the preview closes. Everything happens in a throwaway copy. Engine: `openPreview`, `closePreview`, `localUrl`.
+- Checked with fake agents, and with a real Vite project on Linux. Not yet tried on the Mac.
