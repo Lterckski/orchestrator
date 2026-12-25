@@ -91,3 +91,6 @@
 - The app opens the finished page out of sight, does the steps the job wrote down (`TRY_IT.json`), and gives the final checker a picture after each one, also at phone size. Projects with a dev server are not opened, because starting one needs a yes.
 - What the final check finds is fixed once and checked again before Review asks for a merge, also when it is in a job that was merged between waves. That costs up to two more agent runs, only when something is found.
 - Tested with fake agents only: 206 engine tests, 79 app tests. The browser step was also tried on the calculator from the real run, and its pictures show the missing operator.
+
+## 2026-12-25 (wide windows)
+- On a big monitor every goal page is one centred column, at most 1360px wide (`--side` in styles.css). The goal is on the left with the stages beside it, both lined up with the jobs below; in a smaller window the stages go under the goal. "Nothing runs until you approve" and "Add a job" stand next to their headings. Checked at 920, 1900 and 2200px wide with fake agents.

@@ -1,4 +1,4 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect, _electron as electron, type Locator } from '@playwright/test';
 import { setup, two } from '../../engine/test/agents';
 import { tempDir } from '../../engine/test/fakes';
 
@@ -23,7 +23,7 @@ async function launch(goal: string) {
   return { app, page, size, shot };
 }
 
-test('a long goal has a button that shows all of it, and nothing in the header is far to the right', async () => {
+test('a long goal has a button that shows all of it, and a wide window shares its space between the sides', async () => {
   const { app, page, size, shot } = await launch(long);
   await size(2200, 1000);
   await expect.poll(() => page.evaluate(() => innerWidth)).toBeGreaterThan(2000);
@@ -32,16 +32,41 @@ test('a long goal has a button that shows all of it, and nothing in the header i
   expect(await cut()).toBe(true);
   expect((await goal.boundingBox())!.width).toBeLessThanOrEqual(680);
   const done = (await page.getByRole('group', { name: 'Stages' }).getByRole('button', { name: 'Done' }).boundingBox())!;
-  expect(done.x + done.width).toBeLessThan(1000);
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const main = await box(page.getByRole('main'));
+  const wave = await box(page.getByRole('region', { name: 'Wave 1' }));
+  const [left, right] = [wave.x - main.x, main.x + main.width - (wave.x + wave.width)];
+  expect(Math.abs(left - right)).toBeLessThan(20); // a scroll bar at most
+  expect(wave.width).toBeLessThanOrEqual(1360);
+  // The header has the same edges as the jobs: the goal at the left one, the stages beside it at the right one.
+  expect((await box(goal)).x).toBeCloseTo(wave.x, 0);
+  expect(Math.abs(done.x + done.width - (wave.x + wave.width))).toBeLessThan(20);
+  expect(done.y).toBeLessThan((await box(goal)).y + 40);
   await shot('wide-plan');
 
   await page.getByRole('button', { name: 'Show full goal' }).click();
   expect(await cut()).toBe(false);
+  expect((await box(page.getByRole('group', { name: 'Stages' }).getByRole('button', { name: 'Done' }))).y).toBeCloseTo(done.y, 0); // the stages stay put
   await shot('wide-open');
   await page.getByRole('button', { name: 'Show less' }).click();
   expect(await cut()).toBe(true);
+  await page.getByRole('button', { name: 'Hide the sidebar' }).click();
+  expect((await box(goal)).x).toBeCloseTo((await box(page.getByRole('region', { name: 'Wave 1' }))).x, 0);
+  await shot('wide-no-sidebar');
+  await page.getByRole('button', { name: 'Show the sidebar' }).click();
+  await size(1900, 1000);
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1900);
+  await shot('mac-plan');
+  await page.getByRole('button', { name: 'Approve and start' }).click();
+  await shot('mac-run');
+  await expect(page.getByRole('heading', { name: /ready to merge/ })).toBeVisible({ timeout: 20_000 });
+  await shot('mac-review');
+  await page.getByRole('group', { name: 'Stages' }).getByRole('button', { name: 'Run' }).click();
+  await page.getByTestId('job-t1').click();
+  await shot('mac-run-panel');
   await size(920, 700);
-  await shot('narrow-plan');
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(920);
+  await shot('narrow-run');
   await app.close();
 });
 
