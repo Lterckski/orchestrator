@@ -94,3 +94,6 @@
 
 ## 2026-12-25 (wide windows)
 - On a big monitor every goal page is one centred column, at most 1360px wide (`--side` in styles.css). The goal is on the left with the stages beside it, both lined up with the jobs below; in a smaller window the stages go under the goal. "Nothing runs until you approve" and "Add a job" stand next to their headings. Checked at 920, 1900 and 2200px wide with fake agents.
+
+## 2026-12-25 (final check)
+- The first real run with the browser step showed two gaps: text typed at the page was put in without key presses, so a calculator never saw it, and the checker noticed the empty display and passed it. Typing is now one key press per character, and a step that visibly did nothing can't be passed.
