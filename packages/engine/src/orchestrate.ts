@@ -107,6 +107,15 @@ export function savedStatus(repo: string, run: string): RunStatus | undefined {
   }
 }
 
+/**
+ * Antigravity left to itself thinks for minutes about small jobs, so it builds with less thinking. Its reviews keep its own
+ * default, because they find real mistakes. What the user picked always wins.
+ */
+function settingsFor(agent: Owner, job: 'task' | 'review' | 'fix', opts: EngineOptions): AgentSettings | undefined {
+  const pick = opts.agents?.[agent];
+  return agent === 'agy' && job !== 'review' && !pick?.model && !pick?.effort ? { effort: 'medium' } : pick;
+}
+
 export type PlanOrReply = { plan: Plan } | { reply: string; by: Owner };
 
 /**
@@ -263,10 +272,11 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
       if (now !== last) emit(e);
       last = now;
     };
+    const settings = settingsFor(agent, job, opts);
     const r =
       agent === 'agy'
-        ? await runAgy({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.agyBin, settings: opts.agents?.agy, signal: opts.signal })
-        : await runClaude({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.claudeBin, settings: opts.agents?.claude, signal: opts.signal });
+        ? await runAgy({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.agyBin, settings, signal: opts.signal })
+        : await runClaude({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.claudeBin, settings, signal: opts.signal });
     if (r.outcome === 'stopped') opts.signal?.throwIfAborted();
     if (r.outcome === 'cap' && !capped[agent]) {
       capped[agent] = true;
