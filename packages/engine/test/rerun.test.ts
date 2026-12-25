@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makePlan, runAll, rerunJobs, handOver, openRun, runDirOf, savePlan, type EngineEvent } from '../src/orchestrate.js';
-import { jobDiff } from '../src/diff.js';
+import { jobFiles } from '../src/diff.js';
 import { type Plan, type Subtask } from '../src/plan.js';
 import { setup, two } from './agents.js';
 
@@ -30,7 +30,7 @@ describe('fixing and handing over', () => {
     await rerunJobs(repo, plan, { ids: ['t1'] }, opts);
     expect(plan.subtasks[0]).toMatchObject({ status: 'reviewed', note: expect.stringMatching(/agy review: PASS/) });
     expect(plan.subtasks[0]).not.toHaveProperty('fixing');
-    expect((await jobDiff(repo, plan, 't1'))[0].add).toBe(3); // first try, automatic fix, this fix
+    expect((await jobFiles(repo, plan, 't1')).files[0].add).toBe(3); // first try, automatic fix, this fix
     expect(readFileSync(join(runDirOf(repo, plan), 'reviews/t1.before.md'), 'utf8')).toContain('CHANGES');
   });
 

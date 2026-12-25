@@ -1,5 +1,6 @@
-import { appendFileSync, existsSync, readFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, copyFileSync, existsSync, mkdtempSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { runProcess } from './proc.js';
 
 async function git(cwd: string, ...args: string[]) {
@@ -92,6 +93,43 @@ const DIFF = ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff
 /** What a merge brought in. */
 export async function diffOfMerge(repo: string, commit: string): Promise<string> {
   return gitOk(repo, ...DIFF, `${commit}^1`, commit);
+}
+
+/** Every file in a commit or branch. */
+export async function filesAt(repo: string, ref: string): Promise<string[]> {
+  return (await gitOk(repo, 'ls-tree', '-r', '--name-only', '-z', ref)).split('\0').filter(Boolean);
+}
+
+/** One file's text in a commit or branch. Null when it isn't there, isn't text, or is over 1 MB. Reads git only, never the disk. */
+export async function fileAt(repo: string, ref: string, path: string): Promise<string | null> {
+  const at = `${ref}:${path}`;
+  const size = await git(repo, 'cat-file', '-s', at);
+  if (size.code !== 0 || Number(size.stdout) > 1_000_000) return null;
+  const r = await git(repo, 'cat-file', 'blob', at);
+  return r.code !== 0 || r.stdout.includes('\0') ? null : r.stdout;
+}
+
+/**
+ * The changes in a worktree that an agent is still working in, new files too, and all its files. `skip` is left out of both.
+ * Works on a copy of git's index, so the agent never meets a lock or a staged file it didn't make.
+ */
+export async function unsavedWork(worktree: string, base: string, skip: string[]): Promise<{ patch: string; tree: string[] }> {
+  const tmp = mkdtempSync(join(tmpdir(), 'cadre-index-'));
+  try {
+    const index = join(tmp, 'index');
+    copyFileSync(resolve(worktree, await gitOk(worktree, 'rev-parse', '--git-path', 'index')), index);
+    const own = async (...args: string[]) => {
+      const r = await runProcess('git', args, { cwd: worktree, env: { ...process.env, GIT_INDEX_FILE: index } });
+      if (r.code !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr.trim()}`);
+      return r.stdout;
+    };
+    await own('add', '--intent-to-add', '.'); // so new files show in the diff
+    const but = ['--', '.', ...skip.map((f) => `:(exclude)${f}`)];
+    const from = await gitOk(worktree, 'merge-base', base, 'HEAD');
+    return { patch: await own(...DIFF, from, ...but), tree: (await own('ls-files', '-z', ...but)).split('\0').filter(Boolean) };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 /** The Terminal line that pushes a branch, or null when the project has nowhere to push to. Cadre only shows it. */

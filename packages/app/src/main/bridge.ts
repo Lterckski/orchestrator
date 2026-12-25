@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { registerPreview } from './preview';
-import { planOrReply, openRun, runDirOf, savedStatus, moveJob, editJob, addJob, removeJob, discardPlan, handOver, jobDiff, pushCommand, type ChatTurn, type JobEdit, runAll, rerunJobs, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, keepTask, clearDrafts, draftsRoot, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type GoalNote, type Owner } from '@orchestrator/engine';
+import { planOrReply, openRun, runDirOf, savedStatus, moveJob, editJob, addJob, removeJob, discardPlan, handOver, jobFile, jobFiles, pushCommand, type ChatTurn, type JobEdit, runAll, rerunJobs, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, keepTask, clearDrafts, draftsRoot, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type GoalNote, type Owner } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -285,12 +285,16 @@ export function registerEngine(): void {
   // Everything there is to look at for one job: its changes, its reviews and its handoff.
   ipcMain.handle('job:read', async (_e, dir: string, run: string, id: string) => {
     const plan = plans.get(runKey(dir, run));
-    if (!plan || !/^t\d+$/.test(id)) return { files: [], review: '', before: '', handoff: '' };
+    if (!plan || !/^t\d+$/.test(id)) return { files: [], tree: [], review: '', before: '', handoff: '' };
     const text = (name: string) => {
       const f = join(runDirOf(key(dir), plan), name);
       return existsSync(f) ? readFileSync(f, 'utf8') : '';
     };
-    return { files: await jobDiff(key(dir), plan, id), review: text(`reviews/${id}.md`), before: text(`reviews/${id}.before.md`), handoff: text(`handoffs/${id}.md`) };
+    return { ...(await jobFiles(key(dir), plan, id)), review: text(`reviews/${id}.md`), before: text(`reviews/${id}.before.md`), handoff: text(`handoffs/${id}.md`) };
+  });
+  ipcMain.handle('job:file', async (_e, dir: string, run: string, id: string, path: string) => {
+    const plan = plans.get(runKey(dir, run));
+    return plan ? jobFile(key(dir), plan, String(id), String(path)) : null;
   });
   ipcMain.handle('push:command', (_e, dir: string, run: string) => wrap(() => pushCommand(key(dir), planFor(dir, run).base)));
 
