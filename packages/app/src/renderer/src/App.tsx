@@ -4,11 +4,11 @@ import type { JobEdit, SideGoal } from '../../preload/index';
 import { nameOf } from './agents';
 import { DoneScreen } from './DoneScreen';
 import { Home, StopPlanning, loadChoices, type AgentChoices } from './Home';
-import { finished } from './jobs';
+import { early, finished } from './jobs';
 import { Meters, useUsage } from './Meters';
 import { emptyDraft, newPage, pageFrom, pagesReducer, type Draft, type Page, type View } from './pages';
 import { PlanScreen, type PlanActions } from './PlanScreen';
-import { ReviewScreen } from './ReviewScreen';
+import { ReviewScreen, type Tab } from './ReviewScreen';
 import { RunScreen, type BoardView } from './RunScreen';
 import { Setup } from './Setup';
 import { SideIcon, Sidebar } from './Sidebar';
@@ -32,6 +32,7 @@ export function App() {
   const setCurrent = (key: string | null) => ((at.current = key), setCurrentState(key));
   const page = current ? pages[current] : undefined;
   const [picked, setPicked] = useState<string | null>(null);
+  const [firstTab, setFirstTab] = useState<Tab>('changes');
 
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [repoError, setRepoError] = useState('');
@@ -100,6 +101,7 @@ export function App() {
   const show = (key: string, view?: View) => {
     if (view) dispatch({ type: 'set', key, to: { view } });
     setPicked(null);
+    setFirstTab('changes');
     setQuestion(null);
     setCurrent(key);
   };
@@ -133,7 +135,7 @@ export function App() {
     if (!message || !agentsReady || checking) return;
     if (repo && Object.values(pages).some((p) => p.stage === 'planning' && !p.draft && p.repo === repo.repo)) return setDraft({ ...draft, error: 'Another goal is being planned in this project. Send this one when that plan is ready.' });
     const key = `planning ${++planned}`;
-    dispatch({ type: 'put', page: newPage({ key, repo: repo?.repo ?? null, base: repo?.base ?? '', isTask: isTask || !repo, goal: message, planner: only ?? planner }) });
+    dispatch({ type: 'put', page: newPage({ key, repo: repo?.repo ?? null, base: repo?.base ?? '', unsaved: repo?.unsaved, isTask: isTask || !repo, goal: message, planner: only ?? planner }) });
     show(key);
     setDraft(emptyDraft);
 
@@ -146,11 +148,11 @@ export function App() {
     const was: Draft = { goal: message, repo, isTask, chat, error: '' };
     let where = repo;
     if (!where) {
-      // No folder picked: the goal runs as a task in a new folder.
+      // No folder picked: it is planned in a draft, and gets a task folder when the plan is approved.
       const t = await api.newTask(message);
       if (!t.ok) return back({ ...was, error: t.error });
       where = t.value;
-      dispatch({ type: 'set', key, to: { repo: where.repo, base: where.base } });
+      dispatch({ type: 'set', key, to: { repo: where.repo, base: where.base, unsaved: true } });
     }
     was.repo = where;
     was.isTask = isTask || !repo;
@@ -160,7 +162,7 @@ export function App() {
     if (!r.value) return back(was); // stopped
     if ('reply' in r.value) return back({ ...was, goal: '', chat: [...chat, { who: 'you', text: message }, { who: r.value.by, text: r.value.reply }] });
     const p = r.value.plan;
-    const next = pageFrom({ key: `${where.repo}\n${p.run}`, repo: where.repo, plan: p, live: false, gate: null }, was.isTask);
+    const next = pageFrom({ key: `${where.repo}\n${p.run}`, repo: where.repo, unsaved: where.unsaved, plan: p, live: false, gate: null }, was.isTask);
     dispatch({ type: 'put', page: { ...next, planner: only ?? planner } });
     dispatch({ type: 'drop', key });
     if (at.current === key) show(next.key);
@@ -194,7 +196,17 @@ export function App() {
     // Someone asking for one more fix keeps reading the review. Anything else is a run to watch.
     const fix = ids?.length === 1 && p.plan.subtasks.find((s) => s.id === ids[0])?.status === 'reviewed';
     if (!fix) dispatch({ type: 'set', key: p.key, to: { view: 'run' } });
-    const r = await (ids ? api.runAgain(p.repo, p.plan.run, ids, owner ?? null, agents) : api.startRun(p.repo, p.plan.run, agents));
+    if (p.unsaved) {
+      const kept = await api.keepTask(p.repo, p.plan.run);
+      if (!kept.ok) return dispatch({ type: 'end', key: p.key, error: kept.error });
+      const was = p.key;
+      p = { ...pageFrom(kept.value, true), planner: p.planner, view: 'run' };
+      dispatch({ type: 'put', page: p });
+      dispatch({ type: 'start', key: p.key });
+      dispatch({ type: 'drop', key: was });
+      if (at.current === was) show(p.key);
+    }
+    const r = await (ids ? api.runAgain(p.repo!, p.plan!.run!, ids, owner ?? null, agents) : api.startRun(p.repo!, p.plan!.run!, agents));
     dispatch({ type: 'end', key: p.key, plan: r.ok ? r.value : undefined, error: r.ok ? '' : r.error });
     relist();
   }
@@ -274,7 +286,7 @@ export function App() {
     if (v === 'plan') return true;
     if (page.stage === 'plan') return false;
     if (v === 'done') return page.stage === 'finished' && run.subtasks.some((s) => s.status === 'merged');
-    return v === 'run' || run.subtasks.some((s) => finished(s)) || page.stage === 'finished';
+    return v === 'run' || run.subtasks.some((s) => finished(s) || early(s, page.desks)) || page.stage === 'finished';
   };
 
   return (
@@ -343,7 +355,7 @@ export function App() {
           <>
             <header className="page-head">
               {!side && <ShowSide onShow={() => setSide(true)} />}
-              <Title text={page.goal} where={page.repo ? `${page.repo.split('/').pop()} · ${page.base}` : 'New task folder'} />
+              <Title text={page.goal} where={page.repo && !page.unsaved ? `${page.repo.split('/').pop()} · ${page.base}` : 'New task folder'} />
               <Segments label="Stages" value={page.view} options={VIEWS.map((v) => ({ ...v, off: !reached(v.value) }))} onPick={(view) => dispatch({ type: 'set', key: page.key, to: { view } })} />
               {page.stage === 'running' && (
                 <button onClick={() => setQuestion('stop')} disabled={page.stopping}>
@@ -384,7 +396,7 @@ export function App() {
                         api.answerGate(page.gate!.id, yes);
                         dispatch({ type: 'set', key: page.key, to: { gate: null } });
                       }}
-                      onLook={(id) => (setPicked(id), dispatch({ type: 'set', key: page.key, to: { view: 'review' } }))}
+                      onLook={(id, tab = 'changes') => (setPicked(id), setFirstTab(tab), dispatch({ type: 'set', key: page.key, to: { view: 'review' } }))}
                     />
                   )}
                   {page.view === 'review' && (
@@ -395,6 +407,7 @@ export function App() {
                       repo={page.repo}
                       usage={usage}
                       picked={picked}
+                      first={firstTab}
                       setPicked={setPicked}
                       onMerge={(ids) => merge(page, ids)}
                       onAgain={(ids, owner) => go(page, ids, owner)}

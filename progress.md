@@ -36,3 +36,11 @@
 
 ## 2026-12-25 (pixel agents)
 - Office view: the plain figures are now a red panda (Claude) and a floating octopus (Antigravity), each in its own room, picked by the person from three mockups. They type, check work with a magnifying glass, fix with a wrench, toss a ball while waiting, nap on hold, and get confetti once when done. Drawn on a 192x72 canvas at 8 frames a second (`critters.ts`, `Scene.tsx`); one still frame with reduced motion. 59 app tests with fake agents.
+## 2026-12-25
+- Office view: both agent cards keep one height and the jobs under them start on one line, however long the titles are.
+- An agent with nothing left to do has a "View its work" button. It lists the jobs and reviews it finished, and each one opens in the Review screen. A job's changes can be read as soon as it is built, before its review is in. After the window is reloaded, the list only holds what finished since.
+## 2026-12-25 (open issues)
+- #21: chatting without a project folder makes no task folder. The chat and the plan live in `~/.orchestrator/drafts/`; approving the plan makes `~/Orchestrator/tasks/<goal>` and moves the plan there. A discarded plan's draft is deleted, and drafts of chats without a plan are cleared at the next start once they are a day old.
+- #19: the fake agents read the task id without a pipe and fail when there is none, instead of writing a file named `.txt`.
+## 2026-12-25
+- Fixed: Antigravity could stop with no plan in a new task folder, because it checked which tools are installed (`ls -la && which node python3 || true`) and `which` and `true` weren't allowed. They are now, the planning prompt lists the allowed commands, and a refused command gives a plain message instead of agy's advice to skip permissions.

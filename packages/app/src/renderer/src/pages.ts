@@ -17,8 +17,10 @@ export type View = 'plan' | 'run' | 'review' | 'done';
 /** One goal from planning to merge. It keeps going while another page is on screen. */
 export interface Page {
   key: string;
-  /** Null until a new task's folder is made. */
+  /** Null until there is a folder to plan in. */
   repo: string | null;
+  /** A goal without a project whose plan isn't approved: `repo` is Cadre's own draft, not a folder to show. */
+  unsaved?: boolean;
   base: string;
   isTask: boolean;
   goal: string;
@@ -39,7 +41,7 @@ export interface Page {
 
 const viewOf = (plan: Plan): View => (plan.subtasks.every((s) => s.status === 'planned') ? 'plan' : plan.subtasks.every((s) => s.status === 'merged') ? 'done' : 'review');
 
-export const newPage = (p: Pick<Page, 'key' | 'repo' | 'base' | 'isTask' | 'goal' | 'planner'>): Page => ({
+export const newPage = (p: Pick<Page, 'key' | 'repo' | 'base' | 'unsaved' | 'isTask' | 'goal' | 'planner'>): Page => ({
   ...p,
   stage: 'planning',
   view: 'plan',
@@ -57,6 +59,7 @@ export function pageFrom(r: OpenedRun, isTask: boolean): Page {
   const view = r.live ? 'run' : viewOf(r.plan);
   return {
     ...newPage({ key: r.key, repo: r.repo, base: r.plan.base, isTask, goal: r.plan.goal, planner: r.plan.only ?? 'claude' }),
+    unsaved: r.unsaved,
     plan: r.plan,
     gate: r.gate,
     view,

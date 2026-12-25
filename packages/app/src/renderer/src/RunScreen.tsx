@@ -3,10 +3,11 @@ import type { Owner, Plan, Subtask } from '@orchestrator/engine';
 import type { Gate, Usage } from '../../preload/index';
 import { backAt, nameOf, otherOf, teamOf } from './agents';
 import { Columns } from './Columns';
-import type { Desks } from './desks';
+import { emptyDesks, type Desks } from './desks';
 import { finished, onNow, outOfUsage, plural, sayJob, timer, waves, whyNot } from './jobs';
 import { LiveJob, Office } from './Office';
 import type { Page } from './pages';
+import type { Tab } from './ReviewScreen';
 import { Prose, Segments } from './Ui';
 import { lineCounts, useJob } from './useJob';
 import { useElapsed } from './Working';
@@ -20,8 +21,8 @@ type Props = {
   setView: (v: BoardView) => void;
   onGive: (ids: string[], owner: Owner) => void;
   onGate: (yes: boolean) => void;
-  /** Look at a job's changes before answering the question between waves. */
-  onLook: (id: string) => void;
+  /** Look at a job from close by while the run goes on. */
+  onLook: (id: string, tab?: Tab) => void;
 };
 
 export function RunScreen({ page, plan, usage, view, setView, onGive, onGate, onLook }: Props) {
@@ -60,7 +61,7 @@ export function RunScreen({ page, plan, usage, view, setView, onGive, onGate, on
       <div className="split">
         <div className={`scroll${page.gate ? ' has-gate' : ''}`}>
           {view === 'office' ? (
-            <Office desks={page.desks} plan={plan} />
+            <Office desks={page.desks} plan={plan} usage={usage} onLook={onLook} />
           ) : (
             rows.map((jobs, i) => <Wave key={i} n={i + 1} jobs={jobs} page={page} plan={plan} usage={usage} open={open} setOpen={setOpen} />)
           )}
@@ -219,7 +220,7 @@ function GateRow({ s, plan, repo, onLook }: { s: Subtask; plan: Plan; repo: stri
       live = false;
     };
   }, [repo, plan.run, s.id]);
-  const say = sayJob(s, plan, { claude: { mood: 'idle', on: [], finished: 0, live: {} }, agy: { mood: 'idle', on: [], finished: 0, live: {} } }, null);
+  const say = sayJob(s, plan, emptyDesks(), null);
   return (
     <div className="gate-row">
       <span className={say.tone} aria-hidden>
