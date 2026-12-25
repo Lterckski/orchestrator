@@ -34,6 +34,8 @@
 - Engine: `waves`, `runStatus`, `rerunJobs`, `handOver`, `jobDiff`, `editJob`, `addJob`, `removeJob`, `discardPlan`, `pushCommand`. 155 engine tests, 55 app tests with fake agents. Not yet tried with the real `claude` and `agy`.
 - Left out of this round: clean-up beyond Discard, saved chats, light theme.
 
+## 2026-12-25 (pixel agents)
+- Office view: the plain figures are now a red panda (Claude) and a floating octopus (Antigravity), each in its own room, picked by the person from three mockups. They type, check work with a magnifying glass, fix with a wrench, toss a ball while waiting, nap on hold, and get confetti once when done. Drawn on a 192x72 canvas at 8 frames a second (`critters.ts`, `Scene.tsx`); one still frame with reduced motion. 59 app tests with fake agents.
 ## 2026-12-25
 - Office view: both agent cards keep one height and the jobs under them start on one line, however long the titles are.
 - An agent with nothing left to do has a "View its work" button. It lists the jobs and reviews it finished, and each one opens in the Review screen. A job's changes can be read as soon as it is built, before its review is in. After the window is reloaded, the list only holds what finished since.
