@@ -107,6 +107,12 @@ describe('prompts', () => {
     expect(all).not.toMatch(/not for style/);
   });
 
+  it('does not let the final check pass a step it saw do nothing', () => {
+    const r = { done: [s], fixable: ['t1'], diff: '', checks: '', notes: '' };
+    expect(togetherPrompt(plan, { ...r, seen: '- .cadre-look/1.png' })).toMatch(/real mouse and key events.*never pass it by blaming the browser.*TRY_IT\.json/);
+    expect(togetherPrompt(plan, r)).not.toContain('TRY_IT.json');
+  });
+
   it('parses the verdict from the first non-empty line; anything else counts as CHANGES', () => {
     expect(parseVerdict('\nVERDICT: PASS\nfine')).toBe('PASS');
     expect(parseVerdict('**VERDICT: PASS**')).toBe('PASS');
