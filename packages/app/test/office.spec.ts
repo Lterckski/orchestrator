@@ -77,3 +77,45 @@ test('the cards and the jobs under them line up when one job title is longer', a
   expect((await box('live-claude')).y).toBeCloseTo((await box('live-agy')).y, 0);
   await app.close();
 });
+
+test('a done agent has a button to see its jobs and open their changes, even before the review is in', async () => {
+  const s = setup(two);
+  writeFileSync(join(s.bins, 'agy.delay'), '6');
+  writeFileSync(join(s.bins, 'agy.review-delay'), '6');
+  const { app, page } = await run(s);
+  const claude = page.getByTestId('desk-claude');
+  await expect(claude.getByRole('button')).toHaveCount(0); // still working
+  await expect(claude).toHaveAttribute('data-mood', 'done');
+  await claude.getByRole('button', { name: 'View its work' }).click();
+  const did = page.getByTestId('did-claude');
+  await expect(did.getByRole('listitem')).toHaveCount(1);
+  await expect(did).toContainText('one');
+  await expect(did).toContainText('Antigravity is reviewing');
+  await did.getByRole('button', { name: 'View changes' }).click();
+  await expect(page.getByTestId('job-detail').locator('.line.add')).toHaveText('+claude');
+  await page.getByRole('button', { name: 'Back to the run' }).click();
+  await expect(page.getByTestId('desk-agy')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /ready to merge/ })).toBeVisible({ timeout: 25_000 });
+  await app.close();
+});
+
+test('a done agent also lists the reviews it did and its jobs that are merged already', async () => {
+  const s = setup([two[0], { ...two[1], dependsOn: ['t1'] }]);
+  writeFileSync(join(s.bins, 'agy.delay'), '5');
+  const { app, page } = await run(s);
+  const gate = page.getByRole('dialog', { name: 'Merge before the next wave' });
+  await expect(gate).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId('desk-agy').getByRole('button', { name: 'View its work' }).click();
+  await expect(page.getByTestId('did-agy')).toContainText('Review: one');
+  await page.getByTestId('did-agy').getByRole('button', { name: 'Read review' }).click();
+  await expect(page.getByTestId('job-detail').getByRole('button', { name: 'Review' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Back to the run' }).click();
+  await gate.getByRole('button', { name: 'Merge and continue' }).click();
+  await expect(page.getByTestId('desk-agy')).toHaveAttribute('data-mood', 'working');
+  await page.getByTestId('desk-claude').getByRole('button', { name: 'View its work' }).click();
+  await expect(page.getByTestId('did-claude')).toContainText('Merged');
+  await page.getByTestId('did-claude').getByRole('button', { name: 'View changes' }).click();
+  await expect(page.getByTestId('review-t1')).toContainText('Merged');
+  await expect(page.getByTestId('job-detail').locator('.line.add')).toHaveText('+claude');
+  await app.close();
+});

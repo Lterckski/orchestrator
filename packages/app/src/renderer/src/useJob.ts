@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import type { FileDiff, Subtask } from '@orchestrator/engine';
 import type { JobWork } from '../../preload/index';
 
-/** A job's changes, reviews and handoff, read again whenever the job moves on. Null while it loads. */
-export function useJob(repo: string, run: string, s: Subtask | undefined): JobWork | null {
-  const id = s && `${run} ${s.id} ${s.status} ${s.note ?? ''}`;
+/** A job's changes, reviews and handoff, read again whenever the job moves on, or `also` changes. Null while it loads. */
+export function useJob(repo: string, run: string, s: Subtask | undefined, also = ''): JobWork | null {
+  const id = s && `${run} ${s.id} ${s.status} ${s.note ?? ''} ${also}`;
   const [got, setGot] = useState<{ id: string; work: JobWork } | null>(null);
   useEffect(() => {
     if (!s || !id) return;
