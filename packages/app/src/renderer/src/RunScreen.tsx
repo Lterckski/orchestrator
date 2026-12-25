@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Owner, Plan, Subtask } from '@orchestrator/engine';
 import type { Gate, Usage } from '../../preload/index';
 import { backAt, nameOf, otherOf, teamOf } from './agents';
-import { Columns } from './Columns';
+import { Columns, Wave as WaveRow } from './Columns';
 import { emptyDesks, type Desks } from './desks';
 import { finished, onNow, outOfUsage, plural, sayJob, timer, waves, whyNot } from './jobs';
 import { LiveJob, Office } from './Office';
@@ -149,11 +149,7 @@ function Wave({ n, jobs, page, plan, usage, open, setOpen }: { n: number; jobs: 
   const all = (...st: Subtask['status'][]) => jobs.every((s) => st.includes(s.status));
   const state = all('merged') ? 'Merged' : all('planned') && n > 1 ? `Starts when wave ${n - 1} is merged` : all('reviewed', 'merged') ? 'Reviewed' : jobs.some((s) => s.status === 'working' || s.status === 'planned') ? 'Running' : 'On hold';
   return (
-    <section className="wave" aria-label={`Wave ${n}`}>
-      <div className="wave-head">
-        <h3>Wave {n}</h3>
-        <span className="faint">{state}</span>
-      </div>
+    <WaveRow n={n} state={all('merged') ? 'done' : all('planned') && n > 1 ? 'later' : 'next'} note={state}>
       {all('merged') ? (
         <p className="merged-wave">
           <span className="pass" aria-hidden>
@@ -186,7 +182,7 @@ function Wave({ n, jobs, page, plan, usage, open, setOpen }: { n: number; jobs: 
           }}
         </Columns>
       )}
-    </section>
+    </WaveRow>
   );
 }
 

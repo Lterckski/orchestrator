@@ -1,10 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { look } from './look';
 import { registerPreview } from './preview';
-import { planOrReply, openRun, runDirOf, savedStatus, moveJob, editJob, addJob, removeJob, discardPlan, handOver, askChange, askAbout, readChat, addToChat, jobFile, jobFiles, pushCommand, type ChatTurn, type RunTurn, type JobEdit, runAll, rerunJobs, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, keepTask, clearDrafts, draftsRoot, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type GoalNote, type Owner } from '@orchestrator/engine';
+import { planOrReply, openRun, runDirOf, savedStatus, moveJob, editJob, addJob, removeJob, discardPlan, handOver, askChange, askAbout, readChat, addToChat, jobFile, jobFiles, pushCommand, type ChatTurn, type RunTurn, type JobEdit, runAll, rerunJobs, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, keepTask, clearDrafts, draftsRoot, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, isPlainFolder, plainFolderFiles, setUpFolder, type Plan, type EngineEvent, type AgentSettings, type GoalNote, type Owner } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -114,8 +114,28 @@ export function registerEngine(): void {
   const remember = (repo: string) => {
     if (!inside(repo, taskRoot()) && !isDraft(repo)) rememberProject(repo);
   };
+  // A folder that isn't a git repo yet is only set up after a yes, in a dialog from here.
+  const okSetUp = async (dir: string) => {
+    if ([taskRoot(), draftsRoot()].some((root) => key(root) === key(dir) || inside(root, dir)))
+      throw new Error('That is where Cadre keeps its task folders, one for each goal, so it can\'t be a project itself.');
+    const n = (await plainFolderFiles(dir)).length;
+    const box: Electron.MessageBoxOptions = {
+      type: 'question',
+      message: `Set up “${basename(dir)}” for Cadre?`,
+      detail: `Cadre needs git to keep track of changes, and this folder doesn't use it yet. Setting it up saves a first version of ${n === 1 ? 'the 1 file' : `the ${n} files`} in it, on this Mac only. Your files don't change.\n\nSecrets (.env and key files) and installed packages are left out.\n\n${dir}`,
+      buttons: ['Set it up', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+    };
+    const win = BrowserWindow.getAllWindows()[0];
+    return (await (win ? dialog.showMessageBox(win, box) : dialog.showMessageBox(box))).response === 0;
+  };
   ipcMain.handle('repo:check', (_e, dir: string) =>
     wrap(async () => {
+      if (await isPlainFolder(dir)) {
+        if (!(await okSetUp(dir))) return null;
+        await setUpFolder(dir);
+      }
       const info = await preflight(dir);
       remember(info.repo);
       return info;
