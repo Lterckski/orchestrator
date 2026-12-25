@@ -29,7 +29,8 @@ case "$*" in
     fi
     refused
     if printf '%s' "$prompt" | grep -q 'You are checking'; then
-      ls > "$bins/together.files"; v=$(cat "$bins/together" 2>/dev/null || cat "$bins/together-once" 2>/dev/null || echo 'VERDICT: PASS'); rm -f "$bins/together-once"
+      ls > "$bins/together.files"; [ -f "$bins/keep-look" ] && cp .cadre-look/* "$(cat "$bins/keep-look")" # the pictures are gone with the folder
+      v=$(cat "$bins/together" 2>/dev/null || cat "$bins/together-once" 2>/dev/null || echo 'VERDICT: PASS'); rm -f "$bins/together-once"
       printf '%s' '${wrap('VV')}' | sed "s/VV/$v/"; exit 0
     fi
     [ -f "$bins/${name}.review-delay" ] && sleep "$(cat "$bins/${name}.review-delay")"
@@ -55,6 +56,7 @@ if [ -f "$bins/steps" ]; then
 fi
 echo ${name} >> "$id.txt"
 echo "did $id" > HANDOFF.md
+[ -f "$bins/try" ] && cp "$bins/try" TRY_IT.json # try: the steps to try the page with
 echo $id >> "$bins/${name}.done"
 printf '%s' '${wrap('done')}'
 `;

@@ -96,15 +96,16 @@ export function Together({ plan }: { plan: Plan }) {
   if (!t) return null;
   const who = nameOf(t.by);
   const text = {
-    checking: `${who} is checking that the finished jobs work together.`,
-    pass: `✓ ${who} checked the finished jobs together, and they fit.`,
-    changes: "⚠ The jobs passed one by one, but they don't work together yet.",
+    checking: `${who} is trying out the finished jobs together.`,
+    pass: `✓ ${who} checked the finished jobs together: they fit, and the result is good to go.`,
+    fixing: `${who} found things to improve in the whole. They are being fixed before you review it.`,
+    changes: '⚠ The jobs passed one by one, but the whole is not right yet.',
     unfinished: "⚠ The check of all jobs together didn't finish, so nobody knows yet if they fit.",
   }[t.state];
   return (
-    <div className={`banner${t.state === 'pass' || t.state === 'checking' ? ' calm' : ''}`} role="status" data-testid="together">
+    <div className={`banner${t.state !== 'changes' && t.state !== 'unfinished' ? ' calm' : ''}`} role="status" data-testid="together">
       <p>{text}</p>
-      {t.state === 'changes' && (
+      {(t.state === 'changes' || t.state === 'fixing') && (
         <details>
           <summary>What {who} found</summary>
           <Prose text={t.review.replace(/^[\s*_`#>]*(VERDICT|JOB):.*\n?/gim, '').trim()} />

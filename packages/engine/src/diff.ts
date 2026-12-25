@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { startOf, type Plan, type Subtask } from './plan.js';
 import { diffAgainst, diffOfMerge, fileAt, filesAt, unsavedWork, worktreeOf } from './git.js';
 import { jobRef } from './orchestrate.js';
+import { TRY_FILE } from './look.js';
 import { STEPS_FILE } from './progress.js';
 
 export interface FileDiff {
@@ -72,7 +73,7 @@ export async function jobFiles(repo: string, plan: Plan, id: string): Promise<{ 
   const wt = worktreeOf(repo, jobRef(plan, id));
   const work =
     s.status === 'working' && existsSync(wt)
-      ? unsavedWork(wt, startOf(plan, s), [STEPS_FILE, 'HANDOFF.md'])
+      ? unsavedWork(wt, startOf(plan, s), [STEPS_FILE, TRY_FILE, 'HANDOFF.md'])
       : Promise.all([s.status === 'merged' ? diffOfMerge(repo, ref) : diffAgainst(repo, startOf(plan, s), jobRef(plan, id)), filesAt(repo, ref)]).then(([patch, tree]) => ({ patch, tree }));
   // No branch yet, or a worktree that is just being removed.
   const { patch, tree } = await work.catch(() => ({ patch: '', tree: [] }));

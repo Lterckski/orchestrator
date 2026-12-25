@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from '
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { look } from './look';
 import { registerPreview } from './preview';
 import { planOrReply, openRun, runDirOf, savedStatus, moveJob, editJob, addJob, removeJob, discardPlan, handOver, askChange, askAbout, readChat, addToChat, jobFile, jobFiles, pushCommand, type ChatTurn, type RunTurn, type JobEdit, runAll, rerunJobs, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, keepTask, clearDrafts, draftsRoot, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type GoalNote, type Owner } from '@orchestrator/engine';
 
@@ -282,6 +283,7 @@ export function registerEngine(): void {
       running.set(key(dir), id);
       return stoppable(id, (signal) => go(plan, {
         signal,
+        look,
         agents: agentsFrom(agents),
         onEvent: (event: EngineEvent) => {
           send('engine:event', id, { event });

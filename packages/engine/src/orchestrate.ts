@@ -6,6 +6,8 @@ import { runShell } from './proc.js';
 import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf, tracksStateDir, worktreeOf } from './git.js';
 import { AGENT_NAMES, newAsks, nextWave, renderPlanMd, runStatus, startOf, validatePlan, type Owner, type Plan, type RunStatus, type Subtask, type Together } from './plan.js';
 import { REFUSED_BEFORE, extractJson, fixBrief, lastBrief, parseTogether, parseVerdict, planPrompt, reviewPrompt, taskBrief, togetherPrompt, type ChatTurn } from './prompts.js';
+import { TRY_FILE, describeLooks, parseTryIt, type LookAt, type TryIt } from './look.js';
+import { whatToOpen } from './preview.js';
 import { STEPS_FILE, actionOf, parseSteps, type Step } from './progress.js';
 import type { AgentResult, AgentSettings } from './types.js';
 import { forgetGoal, noteGoal } from './projects.js';
@@ -33,6 +35,8 @@ export interface EngineOptions {
    * `withdrawn` aborts when the question no longer holds, because the user asked for a change first. It is asked again after that.
    */
   approveMergeBetweenWaves?: (ids: string[], withdrawn: AbortSignal) => Promise<boolean>;
+  /** Opens the finished pages in a browser for the final check. Without it, the checker only reads the code. */
+  look?: LookAt;
   /** Aborting it stops planning, or every job of a run. Unfinished jobs go on hold; finished ones stay ready to merge. */
   signal?: AbortSignal;
 }
@@ -219,7 +223,7 @@ export function askChange(repo: string, plan: Plan, id: string, text: string): P
 /** Put a job back to the start: its half-done work and old reviews go. */
 async function startOver(repo: string, plan: Plan, s: Subtask): Promise<void> {
   await discardWorktree(repo, jobRef(plan, s.id));
-  for (const f of [`reviews/${s.id}.md`, `reviews/${s.id}.before.md`, `handoffs/${s.id}.md`]) rmSync(join(runDirOf(repo, plan), f), { force: true });
+  for (const f of [`reviews/${s.id}.md`, `reviews/${s.id}.before.md`, `handoffs/${s.id}.md`, `handoffs/${s.id}.try.json`]) rmSync(join(runDirOf(repo, plan), f), { force: true });
   delete s.note;
   s.status = 'planned';
 }
@@ -285,6 +289,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
 
   const collectHandoff = (s: Subtask, wt: string) => {
     rmSync(join(wt, STEPS_FILE), { recursive: true, force: true }); // only for watching: never part of the change
+    if (existsSync(join(wt, TRY_FILE))) renameSync(join(wt, TRY_FILE), join(files, 'handoffs', `${s.id}.try.json`));
     const from = join(wt, 'HANDOFF.md');
     const to = join(files, 'handoffs', `${s.id}.md`);
     if (existsSync(from)) renameSync(from, to);
@@ -403,7 +408,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
   /** Take the last fixes out of the plan. The jobs below them stay as they are. */
   const dropLast = async (s: Subtask) => {
     await discardWorktree(repo, jobRef(plan, s.id));
-    for (const f of [`tasks/${s.id}.md`, `reviews/${s.id}.md`, `reviews/${s.id}.before.md`, `handoffs/${s.id}.md`]) rmSync(join(files, f), { force: true });
+    for (const f of [`tasks/${s.id}.md`, `reviews/${s.id}.md`, `reviews/${s.id}.before.md`, `handoffs/${s.id}.md`, `handoffs/${s.id}.try.json`]) rmSync(join(files, f), { force: true });
     plan.subtasks = plan.subtasks.filter((x) => x !== s);
     savePlan(repo, plan);
   };
@@ -433,6 +438,26 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
       // stopped, or git failed
     }
     await dropLast(s);
+  };
+
+  /** Open what the jobs made in a browser and use it as they wrote down. Empty when there is no page, or no browser. */
+  const seeIt = async (wt: string, done: Subtask[]) => {
+    if (!opts.look) return '';
+    const { pages, start } = await whatToOpen(wt, plan.baseSha);
+    // shortcut: a project with its own dev server isn't opened, because starting it needs the user's yes (see the Preview button).
+    if (start || !pages.length) return '';
+    try {
+      const tries = new Map<string, TryIt>(); // one per page: a later job knows the page best
+      for (const s of done) {
+        const f = join(files, 'handoffs', `${s.id}.try.json`);
+        const t = existsSync(f) ? parseTryIt(readFileSync(f, 'utf8')) : undefined;
+        if (t && pages.includes(t.page)) tries.set(t.page, t);
+      }
+      return describeLooks(wt, await opts.look(wt, tries.size ? [...tries.values()].slice(0, 3) : [{ page: pages[0], steps: [] }], opts.signal));
+    } catch (e) {
+      opts.signal?.throwIfAborted();
+      return `Cadre could not open the page (${(e as Error).message}), so there are no pictures.`;
+    }
   };
 
   /**
@@ -486,7 +511,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
         return existsSync(f) ? [`${s.id}:\n${readFileSync(f, 'utf8')}`] : [];
       });
       const ids = last ? [last.id] : done.map((s) => s.id);
-      const prompt = togetherPrompt(plan, { done, fixable: ids, diff, checks: checks.join('\n'), notes: notes.join('\n\n'), before });
+      const prompt = togetherPrompt(plan, { done, fixable: ids, diff, checks: checks.join('\n'), notes: notes.join('\n\n'), before, seen: await seeIt(wt, done) });
       writeFileSync(join(files, 'reviews', 'all.prompt.md'), prompt);
       for (const by of team) {
         t.by = by;

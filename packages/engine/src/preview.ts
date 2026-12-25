@@ -13,17 +13,22 @@ export interface Preview {
   start: { command: string; script: string; cwd: string } | null;
 }
 
+/** What there is to look at in a folder: its pages, or the server that shows them. `since` is the commit the run started from. */
+export async function whatToOpen(dir: string, since: string): Promise<Omit<Preview, 'dir'>> {
+  const files = await filesIn(dir);
+  const changed = new Set(await filesIn(dir, since).catch(() => [])); // the first commit may be gone after a rebase
+  const rank = (f: string) => [changed.has(f) ? 0 : 1, f.split('/').length, /(^|\/)index\.html$/i.test(f) ? 0 : 1];
+  const pages = files.filter((f) => /\.html?$/i.test(f)).sort((a, b) => compare(rank(a), rank(b)) || a.localeCompare(b));
+  return { pages, start: startOf(dir, files) };
+}
+
 /** Put the project and some reviewed jobs together in a copy to look at. With no jobs it is the project as it is. */
 export async function openPreview(repo: string, plan: Plan, ids: string[]): Promise<Preview> {
   const jobs = plan.subtasks.filter((s) => ids.includes(s.id) && s.status === 'reviewed');
   const name = jobRef(plan, 'preview');
   try {
     const dir = await addCopy(repo, name, plan.base, jobs.map((s) => jobRef(plan, s.id)));
-    const files = await filesIn(dir);
-    const changed = new Set(await filesIn(dir, plan.baseSha).catch(() => [])); // the first commit may be gone after a rebase
-    const rank = (f: string) => [changed.has(f) ? 0 : 1, f.split('/').length, /(^|\/)index\.html$/i.test(f) ? 0 : 1];
-    const pages = files.filter((f) => /\.html?$/i.test(f)).sort((a, b) => compare(rank(a), rank(b)) || a.localeCompare(b));
-    return { dir, pages, start: startOf(dir, files) };
+    return { dir, ...(await whatToOpen(dir, plan.baseSha)) };
   } catch (e) {
     await discardWorktree(repo, name);
     const clash = jobs.find((s) => (e as Error).message.startsWith(`Merging ${jobRef(plan, s.id)} hit a conflict`));
