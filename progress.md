@@ -94,3 +94,8 @@
 
 ## 2026-12-25 (wide windows)
 - On a big monitor every goal page is one centred column, at most 1360px wide (`--side` in styles.css). The goal is on the left with the stages beside it, both lined up with the jobs below; in a smaller window the stages go under the goal. "Nothing runs until you approve" and "Add a job" stand next to their headings. Checked at 920, 1900 and 2200px wide with fake agents.
+
+## 2026-12-25 (changes after merging)
+- Question and Change can always both be picked. A change to a merged job becomes a new job on top of the merged work (`after`), with the same agent, files and check. It is reviewed, checked with the rest and merged with a yes, like any other job. Another change to the same job goes into that new job until it is merged. "Ask for a change" on Done opens the jobs.
+- Before, Change was switched off once a job was merged, and nothing said why.
+- Tested with fake agents only: 215 engine tests, 86 app tests.
