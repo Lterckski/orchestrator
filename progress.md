@@ -63,3 +63,8 @@
 
 ## 2026-12-25 (usage shown as used)
 - The sidebar meters, the usage popup and the plan's low-usage warning say "% used" instead of "% left". The bars fill up as usage grows. The amber (80% used) and red (all used) points are the same as before.
+
+## 2026-12-25 (plain folders)
+- Picking a folder that isn't a git repo asks "Set up … for Cadre?" in a Mac dialog. After a yes it becomes a git repo with its files in one commit; `.env`, key files and installed packages are left out through `.git/info/exclude`. After a no nothing changes. Cadre's own tasks folder, the home folder and a folder with other projects in it are explained instead of offered.
+- When a folder can't be used, the note under the goal box is no longer a red box, and says the goal can still be planned in a new task folder.
+- 186 engine tests, 74 app tests with fake agents, on Linux. Not yet tried on the Mac.
