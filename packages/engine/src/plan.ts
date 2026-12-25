@@ -18,13 +18,17 @@ export interface Subtask {
   commit?: string;
   /** Changes the user asked for in the chat. Every later brief and review carries them. `done` once an agent has worked on it. */
   asks?: { text: string; done?: boolean }[];
+  /** The last fixes: what the check of all jobs together found, fixed on top of all of them. Cadre adds this job by itself. */
+  last?: boolean;
+  /** The commit the last fixes started from: all the jobs combined. Other jobs start from the plan's base. */
+  from?: string;
   /** Another fix or review of work that was already reviewed. If it is cut off, the job goes back to reviewed and to this owner. */
   fixing?: Owner;
 }
 
 /** The check of all finished jobs combined, at the end of a run: does the goal work as a whole? */
 export interface Together {
-  state: 'checking' | 'pass' | 'changes' | 'unfinished';
+  state: 'checking' | 'fixing' | 'pass' | 'changes' | 'unfinished';
   by: Owner;
   /** The jobs that were combined. */
   ids: string[];
@@ -148,10 +152,13 @@ export function runStatus(plan: Plan): RunStatus {
   return has('held', 'failed') ? 'hold' : 'merged';
 }
 
-/** Subtasks that can start now: planned, with every dependency merged. */
+/** Where a job's own changes start. */
+export const startOf = (plan: Plan, s: Subtask) => s.from ?? plan.base;
+
+/** Subtasks that can start now: planned, with every dependency merged. One more round on finished work waits for nothing. */
 export function nextWave(plan: Plan): Subtask[] {
   const merged = new Set(plan.subtasks.filter((s) => s.status === 'merged').map((s) => s.id));
-  return plan.subtasks.filter((s) => s.status === 'planned' && s.dependsOn.every((d) => merged.has(d)));
+  return plan.subtasks.filter((s) => s.status === 'planned' && (!!s.fixing || s.dependsOn.every((d) => merged.has(d))));
 }
 
 const cell = (t: string) => t.replace(/\|/g, '\\|');

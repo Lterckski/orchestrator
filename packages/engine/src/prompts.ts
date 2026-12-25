@@ -65,7 +65,7 @@ function around(s: Subtask, plan: Plan): string {
 <goal>
 ${plan.goal}
 </goal>
-${others.length ? `Other agents do the other parts:\n${others.map((o) => `- ${o.id}: ${o.title} (${o.files.join(', ') || 'files not listed'}). ${o.status === 'merged' ? 'Done, its files are in this folder.' : 'Not in this folder.'}`).join('\n')}\n` : ''}`;
+${others.length ? `Other agents do the other parts:\n${others.map((o) => `- ${o.id}: ${o.title} (${o.files.join(', ') || 'files not listed'}). ${o.status === 'merged' || (s.last && s.dependsOn.includes(o.id)) ? 'Done, its files are in this folder.' : 'Not in this folder.'}`).join('\n')}\n` : ''}`;
 }
 
 /** What the finished work has to live up to, from the approved plan. */
@@ -135,7 +135,7 @@ Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES", then sh
 const MAX_DIFF = 60_000;
 
 /** Review of all finished jobs combined, in a worktree that holds them all. */
-export function togetherPrompt(plan: Plan, r: { done: Subtask[]; fixable: string[]; diff: string; checks: string; notes: string }): string {
+export function togetherPrompt(plan: Plan, r: { done: Subtask[]; fixable: string[]; diff: string; checks: string; notes: string; before?: string }): string {
   // The prompt is a command-line argument, which has a size limit, and the folder holds the full files anyway.
   const diff = r.diff.length > MAX_DIFF ? `${r.diff.slice(0, MAX_DIFF)}\n(cut here because it is long: read the rest in the files)` : r.diff;
   const missing = plan.subtasks.filter((s) => !r.done.includes(s));
@@ -159,15 +159,26 @@ ${r.notes || '(none)'}
 <diff>
 ${diff}
 </diff>
-
+${r.before ? `\nAn earlier check found these points, and an agent worked on them since. See for each one if it is really fixed:\n<earlier-check>\n${r.before}\n</earlier-check>\n` : ''}
 Find out whether the parts work together, and whether the whole is good enough to hand to the person who asked for it. For every place where one part uses another, open both files and compare what is called with what is really there: names, how it is exported and loaded, arguments, return values, errors, ids and class names, paths. Then use it in your head as that person, from start to end, one action at a time: what do they see after each? Check every "must" above. Treat every assumption in the notes as unproven until you have seen the code. Do not edit files. If you run commands, use only ${READ_ONLY.join(', ')}. Any other command, also inside a pipe, is refused and ends your check.
-Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES". Say CHANGES when something would not work, when a "must" isn't met, or when the person would notice something missing, confusing or unfinished, such as an action without a visible response or a part that is built but never shown. If you catch yourself writing that something is missing but "doesn't stop anything from working", that is a CHANGES. Not for taste, for code style or for features outside the goal. With CHANGES, make the second line "JOB: <id>", the one part to change so that it all works (one of: ${r.fixable.join(', ')}). Then short numbered points, each naming the file and line. The agent that fixes it may not have the other parts' files, so quote the exact names, arguments and return values it needs.`;
+Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES". Say CHANGES when something would not work, when a "must" isn't met, or when the person would notice something missing, confusing or unfinished, such as an action without a visible response or a part that is built but never shown. If you catch yourself writing that something is missing but "doesn't stop anything from working", that is a CHANGES. Not for taste, for code style or for features outside the goal. With CHANGES, make the second line "JOB: <id>", the one part to change so that it all works (one of: ${r.fixable.join(', ')}). Then short numbered points, each naming the file and line. Name every point you find now, because there is one round of fixes. The agent that fixes it may not have the other parts' files, so quote the exact names, arguments and return values it needs.`;
 }
 
 /** The verdict on the combined work, and the job to change. With no usable name it is the last one, which builds on the others. */
 export function parseTogether(review: string, fixable: string[]): { verdict: 'PASS' | 'CHANGES'; job: string } {
   const named = review.match(/^[\s*_`#>]*JOB:[\s*_`]*(t\d+)/im)?.[1] ?? '';
   return { verdict: parseVerdict(review), job: fixable.includes(named) ? named : fixable[fixable.length - 1] };
+}
+
+/** The last fixes, for what the check of the whole found, on top of all finished jobs. */
+export function lastBrief(s: Subtask, worktree: string, plan: Plan, review: string): string {
+  return `${taskBrief(s, worktree, plan)}
+
+These are the last fixes before the user sees the result. The finished jobs are all in this folder together, and somebody checked them as the person who will use them. Fix every point below at its cause, in whichever listed file that is, without breaking what works. Look at the whole again afterwards: when a point is one case of a wider problem, fix the others too.
+
+<review>
+${review}
+</review>`;
 }
 
 /** One more round on work that is there already: for a review's points, for changes the user asked for (`asks`), or both. */
