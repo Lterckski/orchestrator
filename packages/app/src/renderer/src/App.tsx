@@ -4,7 +4,7 @@ import type { JobEdit, SideGoal } from '../../preload/index';
 import { nameOf } from './agents';
 import { DoneScreen } from './DoneScreen';
 import { Home, StopPlanning, loadChoices, type AgentChoices } from './Home';
-import { early, finished } from './jobs';
+import { finished } from './jobs';
 import { Meters, useUsage } from './Meters';
 import { emptyDraft, newPage, pageFrom, pagesReducer, type Draft, type Page, type View } from './pages';
 import { PlanScreen, type PlanActions } from './PlanScreen';
@@ -291,7 +291,7 @@ export function App() {
     if (v === 'plan') return true;
     if (page.stage === 'plan') return false;
     if (v === 'done') return page.stage === 'finished' && run.subtasks.some((s) => s.status === 'merged');
-    return v === 'run' || run.subtasks.some((s) => finished(s) || early(s, page.desks)) || page.stage === 'finished';
+    return v === 'run' || run.subtasks.some((s) => finished(s) || s.status === 'working') || page.stage === 'finished';
   };
 
   return (

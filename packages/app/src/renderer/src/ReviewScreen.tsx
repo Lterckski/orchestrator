@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import type { FileDiff, Owner, Plan, Subtask } from '@orchestrator/engine';
+import type { Owner, Plan, Subtask } from '@orchestrator/engine';
 import type { Usage } from '../../preload/index';
 import { nameOf, otherOf, teamOf } from './agents';
 import type { Desks } from './desks';
 import { early, finished, onNow, passed, plural, reviewOf, sayJob, waves, whyNot } from './jobs';
+import { LiveJob } from './Office';
 import type { Page } from './pages';
+import { Changes } from './Changes';
 import { OutBanner, Together, withoutVerdict } from './RunScreen';
 import { PreviewButton } from './Preview';
 import { Prose, Segments } from './Ui';
@@ -122,8 +124,11 @@ export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked
 
 function JobDetail({ repo, plan, s, desks, usage, tab, setTab, onAgain }: { repo: string; plan: Plan; s: Subtask; desks: Desks; usage: Usage | null; tab: Tab; setTab: (t: Tab) => void; onAgain: Props['onAgain'] | null }) {
   const now = onNow(desks, s.id);
-  const work = useJob(repo, plan.run ?? '', s, now?.kind);
-  const show = finished(s) || (early(s, desks) && (!work || work.files.length > 0));
+  const live = now && desks[now.by].live[`${s.id} ${now.kind}`];
+  const working = s.status === 'working';
+  const work = useJob(repo, plan.run ?? '', s, now?.kind, working);
+  // Until the job is built once, there is no review or handoff to pick.
+  const built = finished(s) || early(s, desks);
   const r = reviewOf(s);
   const other = otherOf(s.owner);
   const actions: { name: string; owner?: Owner }[] = [];
@@ -150,24 +155,31 @@ function JobDetail({ repo, plan, s, desks, usage, tab, setTab, onAgain }: { repo
               </button>
             ))}
       </div>
-      {!show ? (
+      {live && (
+        <div className={`detail-live ${now.by}`}>
+          <LiveJob title={now.kind === 'task' ? null : sayJob(s, plan, desks, usage).text} live={live} />
+        </div>
+      )}
+      {!built && !working ? (
         <p className="soft">{whyNot(s, plan, usage)}</p>
       ) : (
         <>
-          <Segments
-            label="What to look at"
-            value={tab}
-            onPick={setTab}
-            options={[
-              { value: 'changes', label: 'Changes' },
-              { value: 'review', label: 'Review' },
-              { value: 'handoff', label: 'Handoff' },
-            ]}
-          />
+          {built && (
+            <Segments
+              label="What to look at"
+              value={tab}
+              onPick={setTab}
+              options={[
+                { value: 'changes', label: 'Changes' },
+                { value: 'review', label: 'Review' },
+                { value: 'handoff', label: 'Handoff' },
+              ]}
+            />
+          )}
           {!work ? (
             <div className="ghost-card" aria-label="Loading" />
-          ) : tab === 'changes' ? (
-            work.files.length ? work.files.map((f) => <DiffCard key={f.path} f={f} />) : <p className="soft">There are no changes to show.</p>
+          ) : tab === 'changes' || !built ? (
+            <Changes work={work} none={working ? `No files changed yet. They show here as ${nameOf(s.owner)} writes them.` : 'There are no changes to show.'} readFile={(path) => window.orchestrator.readJobFile(repo, plan.run ?? '', s.id, path)} />
           ) : tab === 'review' ? (
             <ReviewText s={s} plan={plan} desks={desks} review={work.review} before={work.before} />
           ) : work.handoff ? (
@@ -202,43 +214,5 @@ function ReviewText({ s, plan, desks, review, before }: { s: Subtask; plan: Plan
         </details>
       )}
     </>
-  );
-}
-
-const FOLD = 400;
-const MOST = 3000;
-
-/** One file's changes. Long ones start folded. shortcut: shows the first 3,000 lines of a file, add paging if people hit it. */
-function DiffCard({ f }: { f: FileDiff }) {
-  const lines = f.lines.filter((l) => l[0] !== '\\');
-  return (
-    <details className="diff" open={lines.length <= FOLD}>
-      <summary>
-        <code className="grow">{f.path}</code>
-        {!f.binary && (
-          <>
-            <code className="pass">+{f.add}</code>
-            <code className="bad">−{f.del}</code>
-          </>
-        )}
-      </summary>
-      {f.extra && <p className="extra">⚠ This file wasn't in the plan you approved.</p>}
-      {f.binary && <p className="faint extra-note">Not a text file, so there are no lines to show.</p>}
-      {lines.length > 0 && (
-        <div className="lines">
-          {lines.slice(0, MOST).map((l, i) =>
-            l.startsWith('@@') ? (
-              i > 0 && <div key={i} className="gap" aria-hidden />
-            ) : (
-              <div key={i} className={`line ${l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : ''}`}>
-                <span>{l[0] === '-' ? '−' : l[0] === '+' ? '+' : ''}</span>
-                <span>{l.slice(1)}</span>
-              </div>
-            ),
-          )}
-          {lines.length > MOST && <p className="faint extra-note">{lines.length - MOST} more lines are not shown here.</p>}
-        </div>
-      )}
-    </details>
   );
 }

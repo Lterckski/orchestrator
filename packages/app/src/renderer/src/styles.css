@@ -337,8 +337,32 @@ p.working { display: inline-flex; align-items: center; gap: 10px; font-size: 13p
 .before summary { cursor: pointer; font-size: 13px; padding-bottom: 10px; }
 .review-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 24px; border-top: 1px solid var(--rule); }
 .review-foot .grow { flex: 1 1 200px; }
-.diff { margin-bottom: 14px; overflow: hidden; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--rule); background: var(--well); }
-.diff summary { display: flex; gap: 12px; padding: 9px 12px; background: var(--desk); cursor: pointer; list-style: none; }
+.detail-live { margin-bottom: 16px; }
+/* The file list is beside the changes, or above them when there is little room. */
+.review-detail { container-type: inline-size; }
+.changes { display: grid; gap: 16px; }
+.changes-main { min-width: 0; }
+.tree { max-height: 200px; overflow: auto; padding: 6px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--rule); }
+.tree ul ul { margin-left: 12px; padding-left: 4px; border-left: 1px solid var(--rule); }
+.tree button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 3px 8px; text-align: left; font-weight: 400; color: var(--text-3); background: none; box-shadow: none; border-radius: 7px; }
+.tree button:hover { background: var(--desk); }
+.tree button[aria-current='true'] { background: var(--desk-raised); color: var(--text); }
+.tree .grow { overflow: hidden; text-overflow: ellipsis; }
+.tree .folder { color: var(--text-2); }
+.tree .folder::before { content: '›'; width: 8px; color: var(--text-3); transition: transform 160ms var(--ease); }
+.tree .folder[aria-expanded='true']::before { transform: rotate(90deg); }
+.tree .added { color: var(--pass); }
+.tree .changed, .tree .folder > span + span { color: var(--changes); }
+.tree .deleted { color: var(--problem); }
+.tree .deleted .grow { text-decoration: line-through; }
+.plain-head { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; }
+@container (min-width: 700px) {
+  .changes { grid-template-columns: 210px minmax(0, 1fr); align-items: start; }
+  .tree { position: sticky; top: 0; max-height: calc(100vh - 200px); }
+}
+.diff { scroll-margin-top: 4px; margin-bottom: 14px; overflow: hidden; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--rule); background: var(--well); }
+.diff summary, .diff header { display: flex; gap: 12px; padding: 9px 12px; background: var(--desk); }
+.diff summary { cursor: pointer; list-style: none; }
 .diff summary::-webkit-details-marker { display: none; }
 .diff summary::before { content: '›'; color: var(--text-3); transition: transform 160ms var(--ease); }
 .diff[open] summary::before { transform: rotate(90deg); }
