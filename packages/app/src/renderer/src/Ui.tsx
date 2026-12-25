@@ -60,9 +60,10 @@ export function Popover({
     if (!open) return;
     const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', away);
+    // On click, not on mouse down: closing can move the page, and then the button under the mouse would miss its click.
+    document.addEventListener('click', away, true);
     document.addEventListener('keydown', esc);
-    return () => (document.removeEventListener('mousedown', away), document.removeEventListener('keydown', esc));
+    return () => (document.removeEventListener('click', away, true), document.removeEventListener('keydown', esc));
   }, [open]);
   return (
     <div className={`popover${className ? ' ' + className : ''}`} ref={ref}>
