@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { AgentCheck, ChatTurn, Owner } from '@orchestrator/engine';
 import type { JobEdit, SideGoal } from '../../preload/index';
 import { nameOf } from './agents';
@@ -12,7 +12,7 @@ import { ReviewScreen, type Tab } from './ReviewScreen';
 import { RunScreen, type BoardView } from './RunScreen';
 import { Setup } from './Setup';
 import { SideIcon, Sidebar } from './Sidebar';
-import { Ask, Segments } from './Ui';
+import { Ask } from './Ui';
 import { Working } from './Working';
 
 const VIEWS: { value: View; label: string }[] = [
@@ -294,6 +294,9 @@ export function App() {
     return v === 'run' || run.subtasks.some((s) => finished(s) || s.status === 'working') || page.stage === 'finished';
   };
 
+  /** The stage the goal itself is in, whichever one is on screen. */
+  const now: View = !page || !run || page.stage === 'planning' || page.stage === 'plan' ? 'plan' : page.stage === 'running' ? 'run' : run.subtasks.every((s) => s.status === 'merged') ? 'done' : 'review';
+
   return (
     <div className="shell">
       {side && (
@@ -359,14 +362,18 @@ export function App() {
           <>
             <header className="page-head">
               {!side && <ShowSide onShow={() => setSide(true)} />}
-              <Title text={page.goal} where={page.repo && !page.unsaved ? `${page.repo.split('/').pop()} · ${page.base}` : 'New task folder'} />
-              <Segments label="Stages" value={page.view} options={VIEWS.map((v) => ({ ...v, off: !reached(v.value) }))} onPick={(view) => dispatch({ type: 'set', key: page.key, to: { view } })} />
-              {page.stage === 'running' && (
-                <button onClick={() => setQuestion('stop')} disabled={page.stopping}>
-                  {page.stopping ? 'Stopping…' : 'Stop'}
-                </button>
-              )}
-              {page.stage === 'planning' && <StopPlanning onStop={page.repo ? () => stop(page) : undefined} />}
+              <div className="page-head-body">
+                <Title text={page.goal} where={page.repo && !page.unsaved ? `${page.repo.split('/').pop()} · ${page.base}` : 'New task folder'} />
+                <div className="stage-row">
+                  <Stages view={page.view} now={now} reached={reached} onPick={(view) => dispatch({ type: 'set', key: page.key, to: { view } })} />
+                  {page.stage === 'running' && (
+                    <button onClick={() => setQuestion('stop')} disabled={page.stopping}>
+                      {page.stopping ? 'Stopping…' : 'Stop'}
+                    </button>
+                  )}
+                  {page.stage === 'planning' && <StopPlanning onStop={page.repo ? () => stop(page) : undefined} />}
+                </div>
+              </div>
             </header>
             {page.error && (
               <p className="alert" role="alert" data-testid="error">
@@ -448,15 +455,56 @@ const ShowSide = ({ onShow }: { onShow: () => void }) => (
   </button>
 );
 
-/** The goal on one line. A click shows all of it. */
+/** The four stages as numbered steps on a line: ticked when behind the goal, filled when on screen. */
+function Stages({ view, now, reached, onPick }: { view: View; now: View; reached: (v: View) => boolean; onPick: (v: View) => void }) {
+  const at = VIEWS.findIndex((v) => v.value === now);
+  return (
+    <div className="stages" role="group" aria-label="Stages">
+      {VIEWS.map(({ value, label }, i) => {
+        const past = i < at || now === 'done';
+        return (
+          <button key={value} className={past ? 'past' : undefined} aria-pressed={value === view} aria-current={value === now ? 'step' : undefined} disabled={!reached(value)} onClick={() => onPick(value)}>
+            <span className="step" aria-hidden>
+              {past ? '✓' : i + 1}
+            </span>
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The goal in two lines at a readable width. A longer one has a button that shows all of it. */
 function Title({ text, where }: { text: string; where: string }) {
   const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  const ref = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    const h = ref.current!;
+    // Measured only while folded: opened, everything fits and the button to fold it has to stay.
+    const measure = () => !h.classList.contains('open') && setCut(h.scrollHeight > h.clientHeight + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(h);
+    return () => watch.disconnect();
+  }, [text, open]);
   return (
     <div className="page-title">
-      <h1 className={open ? 'open' : ''} title={open ? undefined : text} onClick={() => setOpen(!open)}>
+      <h1 ref={ref} id="goal" className={open ? 'open' : ''}>
         {text}
       </h1>
-      <p className="faint">{where}</p>
+      <div className="page-meta">
+        {cut && (
+          <button className="small" aria-expanded={open} aria-controls="goal" onClick={() => setOpen(!open)}>
+            {open ? 'Show less' : 'Show full goal'}
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+              <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
+        <p className="faint">{where}</p>
+      </div>
     </div>
   );
 }

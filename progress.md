@@ -72,3 +72,6 @@
 ## 2026-12-25 (clearer plan screen)
 - Plan and Run board: each wave is a numbered step on a line, with its jobs in one block. On the plan, a diamond between waves says where the person checks and merges. An agent without a job in a wave shows "No job in this wave" instead of a blank space.
 - Approve and start and Discard sit in the bar at the bottom, beside "Ask for a change to the plan", so they stay in view while the plan scrolls. 72 app tests with fake agents.
+
+## 2026-12-25 (goal page header)
+- The goal takes at most two lines, 680px wide, with a "Show full goal" button when there is more. Plan, Run, Review and Done are now numbered steps on their own row, starting at the left with Stop next to them: ticked green when behind the goal, filled when on screen, ringed where the goal is while you look at another stage. Checked at 920 and 2200px wide with fake agents.
