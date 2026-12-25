@@ -393,7 +393,7 @@ p.working { display: inline-flex; align-items: center; gap: 10px; font-size: 13p
 .plain-head { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; }
 @container (min-width: 700px) {
   .changes { grid-template-columns: 210px minmax(0, 1fr); align-items: start; }
-  .tree { position: sticky; top: 0; max-height: calc(100vh - 200px); }
+  .tree { position: sticky; top: 0; max-height: calc(100vh - 290px); }
 }
 .diff { scroll-margin-top: 4px; margin-bottom: 14px; overflow: hidden; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--rule); background: var(--well); }
 .diff summary, .diff header { display: flex; gap: 12px; padding: 9px 12px; background: var(--desk); }
