@@ -86,6 +86,9 @@ First step: write ${STEPS_FILE} in this folder with 3 to 6 short steps for this 
 Last step: write HANDOFF.md in this folder with three short sections: what you did, what you left undone, and anything the reviewer must know. If your work relies on code that isn't in this folder, add a section "Assumes" with the exact names, arguments and return values you counted on.`;
 }
 
+/** Added to the brief when the agent was cut off by a refused command: its work is still in the worktree. */
+export const REFUSED_BEFORE = `You already worked on this task, but were stopped because you ran a command that isn't on the list. Your work so far is still in this folder. Look at what is there, finish what is missing, and run only the listed commands, exactly as written.`;
+
 /** Cross-review prompt. The reviewer runs read-only. */
 export function reviewPrompt(s: Subtask, plan: Plan, r: { diff: string; checkResult: string; handoff: string }): string {
   return `Review this change for task ${s.id}: ${s.title}

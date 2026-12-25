@@ -5,7 +5,7 @@ import { runClaude } from './claude.js';
 import { runShell } from './proc.js';
 import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf, tracksStateDir, worktreeOf } from './git.js';
 import { AGENT_NAMES, nextWave, renderPlanMd, runStatus, validatePlan, type Owner, type Plan, type RunStatus, type Subtask } from './plan.js';
-import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief, type ChatTurn } from './prompts.js';
+import { REFUSED_BEFORE, extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief, type ChatTurn } from './prompts.js';
 import { STEPS_FILE, actionOf, parseSteps, type Step } from './progress.js';
 import type { AgentResult, AgentSettings } from './types.js';
 import { forgetGoal, noteGoal } from './projects.js';
@@ -282,7 +282,9 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     writeFileSync(join(files, 'tasks', `${s.id}.md`), brief);
     setStatus(s, 'working');
     emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'task' });
-    const r = await run(s.owner, s, wt, brief, 'task');
+    let r = await run(s.owner, s, wt, brief, 'task');
+    // One refused command ends an agy run without an answer, often when the work is nearly done. One more go, on top of it.
+    if (r.outcome === 'failed' && r.denied) r = await run(s.owner, s, wt, `${brief}\n\n${REFUSED_BEFORE}`, 'task');
     emit({ type: 'agent-end', id: s.id, agent: s.owner, kind: 'task', outcome: r.outcome });
     if (r.outcome === 'cap') return setStatus(s, 'held', `${AGENT_NAMES[s.owner]} usage limit`);
     if (r.outcome === 'failed') return setStatus(s, 'failed', r.denied ? 'it was refused a command it needed' : 'the agent failed; see orchestrator/runs');
