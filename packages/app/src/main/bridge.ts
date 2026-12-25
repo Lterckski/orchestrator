@@ -1,8 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from 'electron';
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { planOrReply, openRun, runDirOf, savedStatus, moveJob, editJob, addJob, removeJob, discardPlan, handOver, jobDiff, pushCommand, type ChatTurn, type JobEdit, runAll, rerunJobs, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type GoalNote, type Owner } from '@orchestrator/engine';
+import { planOrReply, openRun, runDirOf, savedStatus, moveJob, editJob, addJob, removeJob, discardPlan, handOver, jobDiff, pushCommand, type ChatTurn, type JobEdit, runAll, rerunJobs, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, keepTask, clearDrafts, draftsRoot, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type GoalNote, type Owner } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -83,9 +83,23 @@ export function registerEngine(): void {
 
   const taskRoot = () => process.env.ORCH_TASKS_ROOT || tasksRoot();
 
-  // A task without a project gets its own fresh git folder, made only when the user asks for a plan.
+  // A goal without a project is talked over and planned in a draft folder of Cadre's own.
+  // Only an approved plan gets a folder in the user's tasks folder.
+  clearDrafts();
+  const inside = (dir: string, root: string) => key(dir).startsWith(key(root) + '/');
+  const isDraft = (dir: string) => inside(dir, draftsRoot());
   ipcMain.handle('task:new', (_e, goal: string) =>
-    wrap(async () => preflight(await newTaskFolder(goal, taskRoot()))),
+    wrap(async () => ({ ...(await preflight(await newTaskFolder(goal, draftsRoot()))), unsaved: true })),
+  );
+  ipcMain.handle('task:keep', (_e, dir: string, run: string) =>
+    wrap(async () => {
+      if (!isDraft(dir)) throw new Error('This plan already has its folder.');
+      const [was, plan] = [runKey(dir, run), openPlan(dir, run)];
+      const repo = await keepTask(key(dir), plan, taskRoot());
+      plans.delete(was);
+      plans.set(runKey(repo, run), plan);
+      return { key: runKey(repo, run), repo, plan, live: false, gate: null };
+    }),
   );
   // Only folders this app planned in can be shown.
   const planned = (dir: string) => [...plans.keys()].some((k) => k.startsWith(`${key(dir)}\n`));
@@ -94,7 +108,7 @@ export function registerEngine(): void {
   ipcMain.handle('folder:terminal', (_e, dir: string) => planned(dir) && process.platform === 'darwin' && execFile('open', ['-a', 'Terminal', key(dir)]));
 
   const remember = (repo: string) => {
-    if (!key(repo).startsWith(key(taskRoot()) + '/')) rememberProject(repo);
+    if (!inside(repo, taskRoot()) && !isDraft(repo)) rememberProject(repo);
   };
   ipcMain.handle('repo:check', (_e, dir: string) =>
     wrap(async () => {
@@ -112,7 +126,7 @@ export function registerEngine(): void {
       plans.set(id, plan);
       remember(dir);
       const gate = [...gates].find(([, g]) => g.key === id);
-      return { key: id, repo: key(dir), plan, live, gate: gate ? { id: gate[0], ids: gate[1].ids } : null };
+      return { key: id, repo: key(dir), unsaved: isDraft(dir), plan, live, gate: gate ? { id: gate[0], ids: gate[1].ids } : null };
     }),
   );
 
@@ -131,7 +145,8 @@ export function registerEngine(): void {
     projects: listProjects()
       .filter((p) => existsSync(p.path))
       .map((p) => ({ ...p, goals: withStatus(p.path, readGoals(p.path)) })),
-    tasks: listTasks(taskRoot())
+    tasks: [...listTasks(draftsRoot()), ...listTasks(taskRoot())]
+      .filter((t) => t.goals.length)
       .slice(0, 30)
       .map((t) => ({ ...t, goals: withStatus(t.path, t.goals) })),
   }));
@@ -199,6 +214,7 @@ export function registerEngine(): void {
     wrap(async () => {
       discardPlan(key(dir), openPlan(dir, run));
       plans.delete(runKey(dir, run));
+      if (isDraft(dir)) rmSync(key(dir), { recursive: true, force: true });
     }),
   );
 
