@@ -338,6 +338,8 @@ p.working { display: inline-flex; align-items: center; gap: 10px; font-size: 13p
 .review-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 24px; border-top: 1px solid var(--rule); }
 .review-foot .grow { flex: 1 1 200px; }
 .detail-live { margin-bottom: 16px; }
+.detail-live .live-job > :first-child { margin-top: 0; }
+.plain .line { color: var(--text-2); }
 /* The file list is beside the changes, or above them when there is little room. */
 .review-detail { container-type: inline-size; }
 .changes { display: grid; gap: 16px; }

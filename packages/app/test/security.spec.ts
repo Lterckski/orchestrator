@@ -45,7 +45,7 @@ test('review ids that leave the reviews folder read nothing', async () => {
   await makePlan(page);
   writeFileSync(join(s.repo, 'orchestrator', 'secret.md'), 'top secret');
   const at = { repo: s.repo, run: await runOf(page, s.repo) };
-  expect(await page.evaluate(({ repo, run }) => window.orchestrator.readJob(repo, run, '../../../secret'), at)).toEqual({ files: [], review: '', before: '', handoff: '' });
+  expect(await page.evaluate(({ repo, run }) => window.orchestrator.readJob(repo, run, '../../../secret'), at)).toEqual({ files: [], tree: [], review: '', before: '', handoff: '' });
   expect(await page.evaluate(({ repo }) => window.orchestrator.openRun(repo, '../..'), at)).toMatchObject({ ok: false });
   await app.close();
 });

@@ -119,7 +119,7 @@ function PlainFile({ path, readFile, onBack }: { path: string; readFile: Props['
           Back to the changes
         </button>
       </div>
-      <section className="diff" aria-label={path}>
+      <section className="diff plain" aria-label={path}>
         <header>
           <code className="grow">{path}</code>
         </header>
