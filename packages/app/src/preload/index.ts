@@ -6,7 +6,8 @@ export type { FileDiff, JobEdit };
 export type SideGoal = GoalNote & { status?: RunStatus | 'asking' };
 export type Gate = { id: number; ids: string[] };
 /** A run as main holds it. `key` names it in every event. */
-export type OpenedRun = { key: string; repo: string; plan: Plan; live: boolean; gate: Gate | null };
+/** `unsaved`: no task folder yet, because its plan isn't approved. */
+export type OpenedRun = { key: string; repo: string; unsaved?: boolean; plan: Plan; live: boolean; gate: Gate | null };
 export type JobWork = { files: FileDiff[]; review: string; before: string; handoff: string };
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export type Usage = { agy: QuotaBucket[]; claude: ClaudeUsage | null; claudeQuota: QuotaBucket[] };
@@ -18,7 +19,7 @@ export type Agents = Partial<Record<Owner, AgentSettings>>;
 export type AskOpts = { agents: Agents; planner: Owner; only?: Owner; history: ChatTurn[]; /** The run whose plan to change. */ edit?: string };
 /** One model and, when its name carries the effort (gemini-4-neon-high), the efforts it comes in. */
 export type ModelGroup = { model: string; efforts: string[] };
-export type RepoInfo = { repo: string; base: string; baseSha: string };
+export type RepoInfo = { repo: string; base: string; baseSha: string; unsaved?: boolean };
 
 function on<T>(channel: string, cb: (v: T) => void): () => void {
   const h = (_e: IpcRendererEvent, v: T) => cb(v);
@@ -34,6 +35,8 @@ const api = {
   checkRepo: (dir: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('repo:check', dir),
   openRun: (dir: string, run: string): Promise<Result<OpenedRun>> => ipcRenderer.invoke('run:open', dir, run),
   newTask: (goal: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('task:new', goal),
+  /** Give an approved plan without a project its own task folder. The run has a new key and folder after this. */
+  keepTask: (dir: string, run: string): Promise<Result<OpenedRun>> => ipcRenderer.invoke('task:keep', dir, run),
   showFolder: (dir: string): Promise<void> => ipcRenderer.invoke('folder:show', dir),
   openTerminal: (dir: string): Promise<void> => ipcRenderer.invoke('folder:terminal', dir),
   askPlanner: (dir: string, message: string, opts: AskOpts): Promise<Result<PlanOrReply | null>> => ipcRenderer.invoke('plan:ask', dir, message, opts),

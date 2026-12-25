@@ -95,7 +95,8 @@ export function Home({ repo, repoError, checking, goal, setGoal, canPlan, onPlan
     if (listening) stopListening();
     onPlan();
   };
-  const folder = repo ? repo.repo.split('/').pop() : null;
+  const shown = repo?.unsaved ? null : repo;
+  const folder = shown?.repo.split('/').pop();
   const plans = only ?? planner;
   const out = backAt(usage, plans);
 
@@ -130,11 +131,11 @@ export function Home({ repo, repoError, checking, goal, setGoal, canPlan, onPlan
         <div className="box-foot">
           <Popover
             label={
-              <span data-testid="repo-status" title={repo?.repo ?? 'Cadre makes a new folder in ~/Orchestrator/tasks'}>
-                <FolderIcon /> {checking ? 'Checking the folder…' : repo ? `${folder} · ${repo.base}` : 'New task folder'}
+              <span data-testid="repo-status" title={shown?.repo ?? 'Cadre makes a new folder in ~/Orchestrator/tasks'}>
+                <FolderIcon /> {checking ? 'Checking the folder…' : shown ? `${folder} · ${shown.base}` : 'New task folder'}
               </span>
             }
-            ariaLabel={repo ? `Project or folder: ${folder} on ${repo.base}` : 'Project or folder: new task folder'}
+            ariaLabel={shown ? `Project or folder: ${folder} on ${shown.base}` : 'Project or folder: new task folder'}
             onOpen={loadImports}
           >
             {(close) => (
