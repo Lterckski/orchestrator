@@ -68,3 +68,7 @@
 - Review opens as soon as a run starts. The job that is open shows its agent's steps and current action, and its changes as they are written (read again every two seconds). While the other agent reviews or a fix is going, the same card says so above the tabs.
 - A list of the project's files is beside the changes: new, changed and deleted ones are marked, folders with changes are open. A changed file goes to its changes, any other one opens to read. Engine: `jobFiles` (replaces `jobDiff`), `jobFile`.
 - Tested with fake agents only.
+
+## 2026-12-25 (clearer plan screen)
+- Plan and Run board: each wave is a numbered step on a line, with its jobs in one block. On the plan, a diamond between waves says where the person checks and merges. An agent without a job in a wave shows "No job in this wave" instead of a blank space.
+- Approve and start and Discard sit in the bar at the bottom, beside "Ask for a change to the plan", so they stay in view while the plan scrolls. 72 app tests with fake agents.
