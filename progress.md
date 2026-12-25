@@ -68,3 +68,8 @@
 - Review opens as soon as a run starts. The job that is open shows its agent's steps and current action, and its changes as they are written (read again every two seconds). While the other agent reviews or a fix is going, the same card says so above the tabs.
 - A list of the project's files is beside the changes: new, changed and deleted ones are marked, folders with changes are open. A changed file goes to its changes, any other one opens to read. Engine: `jobFiles` (replaces `jobDiff`), `jobFile`.
 - Tested with fake agents only.
+
+## 2026-12-25 (chat on Run and Review)
+- A message box at the bottom of Run and Review. "Question" is answered on the side by a read-only agent while the jobs go on (also with `/btw` in front). "Change" goes to one job: before it starts, after what its agent is doing now, or as one more round on finished work, and it is reviewed again. The chat is saved with the run (`chat.json`) and says what became of each change.
+- Asking for a change while Cadre waits for a yes between waves takes that question back until the change is made. A merged job can only be asked about.
+- Engine: `askAbout`, `askChange`, `readChat`, `rerunJobs` with a `message`. Every question or change is an extra agent run. Tested with fake agents only.
