@@ -1,9 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { newTaskFolder, slug } from '../src/tasks.js';
+import { clearDrafts, newTaskFolder, slug } from '../src/tasks.js';
+import { keepTask, makePlan, openRun, runAll } from '../src/orchestrate.js';
+import { listTasks, noteGoal, readGoals } from '../src/projects.js';
 import { preflight } from '../src/git.js';
+import { setup, two } from './agents.js';
 import { tempDir } from './fakes.js';
 
 describe('tasks without a project', () => {
@@ -30,6 +33,34 @@ describe('tasks without a project', () => {
     const b = await newTaskFolder('same', root);
     expect(a).not.toBe(b);
     expect(existsSync(join(b, '.git'))).toBe(true);
+  });
+
+  it('moves an approved plan from its draft to a task folder named after the goal, and it runs there', async () => {
+    const { opts } = setup(two);
+    const [drafts, root] = [tempDir('drafts-'), tempDir('tasks-')];
+    const draft = await newTaskFolder('hey', drafts);
+    const plan = await makePlan(draft, 'Rename photos by date', opts);
+
+    const dir = await keepTask(draft, plan, root);
+    expect(readdirSync(root)).toEqual(['rename-photos-by-date']);
+    expect(existsSync(draft)).toBe(false);
+    expect(readFileSync(join(dir, 'README.md'), 'utf8')).toContain('Rename photos by date');
+    expect(plan.baseSha).toBe((await preflight(dir)).baseSha);
+    expect(await openRun(dir, plan.run!)).toEqual(plan);
+    expect(readGoals(dir).map((g) => g.goal)).toEqual(['Rename photos by date']);
+    expect((await runAll(dir, plan, opts)).subtasks.map((s) => s.status)).toEqual(['reviewed', 'reviewed']);
+  });
+
+  it('clears old drafts that never became a plan, and keeps the others', async () => {
+    const drafts = tempDir('drafts-');
+    const old = new Date(Date.now() - 2 * 24 * 60 * 60_000);
+    const [chat, waiting] = [await newTaskFolder('old chat', drafts), await newTaskFolder('old plan', drafts)];
+    await newTaskFolder('new chat', drafts);
+    noteGoal(waiting, 'old plan', '20261224-120000');
+    for (const d of [chat, waiting]) utimesSync(d, old, old);
+    clearDrafts(drafts);
+    expect(readdirSync(drafts).sort()).toEqual(['new-chat', 'old-plan']);
+    expect(listTasks(join(drafts, 'nothing-here'))).toEqual([]);
   });
 
   it('can commit in the task folder even when git has no global name or email', async () => {
