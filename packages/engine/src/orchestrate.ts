@@ -263,7 +263,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
   const review = async (s: Subtask, wt: string, check: string, handoff: string) => {
     const other: Owner = s.owner === 'claude' ? 'agy' : 'claude';
     const reviewer: Owner = plan.only ?? (capped[other] ? s.owner : other);
-    const prompt = reviewPrompt(s, { diff: await diffAgainst(repo, plan.base, jobRef(plan, s.id)), checkResult: check, handoff });
+    const prompt = reviewPrompt(s, plan, { diff: await diffAgainst(repo, plan.base, jobRef(plan, s.id)), checkResult: check, handoff });
     writeFileSync(join(files, 'reviews', `${s.id}.prompt.md`), prompt);
     emit({ type: 'agent-start', id: s.id, agent: reviewer, kind: 'review' });
     const r = await run(reviewer, s, wt, prompt, 'review');
@@ -278,7 +278,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     if (s.fixing) return fixAgain(s);
     if (capped[s.owner]) return setStatus(s, 'held', `${AGENT_NAMES[s.owner]} usage limit`);
     const wt = await addWorktree(repo, jobRef(plan, s.id), plan.base);
-    const brief = taskBrief(s, wt);
+    const brief = taskBrief(s, wt, plan);
     writeFileSync(join(files, 'tasks', `${s.id}.md`), brief);
     setStatus(s, 'working');
     emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'task' });
@@ -305,7 +305,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
 
   /** One round of fixes for the points of a review, which is kept beside the next one. */
   const fix = async (s: Subtask, wt: string, points: string, before: string) => {
-    const brief = fixBrief(s, wt, points);
+    const brief = fixBrief(s, wt, plan, points);
     writeFileSync(join(files, 'tasks', `${s.id}.fix.md`), brief);
     emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'fix' });
     const f = await run(s.owner, s, wt, brief, 'fix');

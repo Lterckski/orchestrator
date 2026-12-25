@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { planPrompt, extractJson, taskBrief, reviewPrompt, fixBrief, parseVerdict } from '../src/prompts.js';
 import { READ_ONLY } from '../src/types.js';
-import type { Subtask } from '../src/plan.js';
+import type { Plan, Subtask } from '../src/plan.js';
 
 const s: Subtask = { id: 't1', title: 'add page', owner: 'agy', files: ['a.ts', 'b.ts'], dependsOn: [], doneCheck: 'npm test', status: 'planned' };
+const later: Subtask = { ...s, id: 't2', title: 'wire the page', files: ['app.ts'] };
+const plan: Plan = { goal: 'a settings app', base: 'main', baseSha: 'x', subtasks: [s, later, { ...later, id: 't3', title: 'the store', files: ['store.ts'], status: 'merged' }] };
 
 describe('prompts', () => {
   it('plan prompt states the goal, the limits and the JSON shape, and forbids edits', () => {
@@ -39,7 +41,7 @@ describe('prompts', () => {
   });
 
   it('task brief pins the folder, the files, the done-check, no git and the HANDOFF.md step', () => {
-    const b = taskBrief(s, '/w/t1');
+    const b = taskBrief(s, '/w/t1', plan);
     expect(b).toContain('/w/t1');
     expect(b).toContain('a.ts, b.ts');
     expect(b).toContain('npm test');
@@ -50,7 +52,7 @@ describe('prompts', () => {
   });
 
   it('review prompt carries the diff, the check result and the exact verdict format', () => {
-    const r = reviewPrompt(s, { diff: '+line', checkResult: 'pass', handoff: 'did it' });
+    const r = reviewPrompt(s, plan, { diff: '+line', checkResult: 'pass', handoff: 'did it' });
     expect(r).toContain('+line');
     expect(r).toContain('did it');
     expect(r).toContain('VERDICT: PASS');
@@ -58,7 +60,21 @@ describe('prompts', () => {
   });
 
   it('fix brief adds the review to the task brief', () => {
-    expect(fixBrief(s, '/w/t1', 'VERDICT: CHANGES\n1. bug')).toContain('1. bug');
+    expect(fixBrief(s, '/w/t1', plan, 'VERDICT: CHANGES\n1. bug')).toContain('1. bug');
+  });
+
+  it('tells the planner to make a job wait for code it uses', () => {
+    expect(planPrompt('g')).toMatch(/uses code another subtask writes.*dependsOn/);
+  });
+
+  it('gives workers and reviewers the goal and the other jobs, and has guesses about unseen code written down', () => {
+    for (const p of [taskBrief(s, '/w/t1', plan), reviewPrompt(s, plan, { diff: '', checkResult: 'pass', handoff: '' })]) {
+      expect(p).toContain('a settings app');
+      expect(p).toContain('- t2: wire the page (app.ts). Not in this folder.');
+      expect(p).toContain('- t3: the store (store.ts). Done, its files are in this folder.');
+      expect(p).not.toContain('- t1:');
+      expect(p).toMatch(/"Assumes"/);
+    }
   });
 
   it('parses the verdict from the first non-empty line; anything else counts as CHANGES', () => {

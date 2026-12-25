@@ -32,8 +32,9 @@ Read only what you need to plan (README, CLAUDE.md or AGENTS.md, the files the g
 Rules for the plan:
 - 2 to 6 subtasks, ids t1, t2, ... in order.
 - Subtasks that could run at the same time MUST NOT change the same file. If two need the same file, make one depend on the other.
+- If a subtask uses code another subtask writes (calls it, loads its file, tests it or documents it), it MUST list that subtask in dependsOn, so it starts from the real code. Subtasks that run at the same time can't see each other's work and must not need to guess at it.
 - ${ownerRule}
-- doneCheck: one shell command that proves the subtask works (for example "npm test"), or null when only a review can check it. It must not use git, rm, curl, wget or sudo.
+- doneCheck: one shell command that proves the subtask works (for example "npm test"), or null when only a review can check it. Checking that files exist proves nothing. It must not use git, rm, curl, wget or sudo.
 
 Otherwise reply with only this JSON in a \`\`\`json block, nothing else:
 {
@@ -55,13 +56,24 @@ export function extractJson(text: string): unknown {
   }
 }
 
+/** The goal and the jobs around this one, so an agent knows what its work has to fit. */
+function around(s: Subtask, plan: Plan): string {
+  const others = plan.subtasks.filter((o) => o.id !== s.id);
+  return `The whole goal, for context only (this task is one part of it):
+<goal>
+${plan.goal}
+</goal>
+${others.length ? `Other agents do the other parts:\n${others.map((o) => `- ${o.id}: ${o.title} (${o.files.join(', ') || 'files not listed'}). ${o.status === 'merged' ? 'Done, its files are in this folder.' : 'Not in this folder.'}`).join('\n')}\n` : ''}`;
+}
+
 /** Job brief for one subtask, for either agent. */
-export function taskBrief(s: Subtask, worktree: string): string {
+export function taskBrief(s: Subtask, worktree: string, plan: Plan): string {
   return `You are working in this folder only: ${worktree}
 Task ${s.id}: ${s.title}
 Files you may change: ${s.files.join(', ') || 'only the ones this task needs'}
 Done when: ${s.doneCheck ? `\`${s.doneCheck}\` passes` : 'a reviewer can confirm the task is complete'}
 
+${around(s, plan)}
 Rules:
 - Follow CLAUDE.md or AGENTS.md in this folder if present.
 - Change only ${s.files.length ? 'the files listed above' : 'the files this task needs'} (and ${STEPS_FILE} and HANDOFF.md, see below), and only inside this folder.
@@ -71,15 +83,16 @@ Rules:
 
 First step: write ${STEPS_FILE} in this folder with 3 to 6 short steps for this task, one per line, like "- [ ] Read how sign-in works". The user watches this file while you work, so change a step to "- [x]" as soon as it is done, before you start the next one. Then carry on with the task.
 
-Last step: write HANDOFF.md in this folder with three short sections: what you did, what you left undone, and anything the reviewer must know.`;
+Last step: write HANDOFF.md in this folder with three short sections: what you did, what you left undone, and anything the reviewer must know. If your work relies on code that isn't in this folder, add a section "Assumes" with the exact names, arguments and return values you counted on.`;
 }
 
 /** Cross-review prompt. The reviewer runs read-only. */
-export function reviewPrompt(s: Subtask, r: { diff: string; checkResult: string; handoff: string }): string {
+export function reviewPrompt(s: Subtask, plan: Plan, r: { diff: string; checkResult: string; handoff: string }): string {
   return `Review this change for task ${s.id}: ${s.title}
 Files it was allowed to change: ${s.files.join(', ') || 'any it needs for the task'}
 Done-check result: ${r.checkResult}
 
+${around(s, plan)}
 <handoff>
 ${r.handoff || '(none)'}
 </handoff>
@@ -89,12 +102,12 @@ ${r.diff || '(empty diff)'}
 </diff>
 
 Check that the change does the task, stays inside the allowed files, and has no bugs you can point to. Do not edit files. If you run commands, use only ${READ_ONLY.join(', ')}. Any other command, also inside a pipe, is refused and ends your review.
-Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES", then short numbered points, each naming the file and line.`;
+Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES", then short numbered points, each naming the file and line. If the change relies on code that isn't in this folder, end with a section "Assumes": the exact names, arguments and return values it counts on. You can't confirm those, so don't call them correct.`;
 }
 
 /** One fix round after a CHANGES verdict. */
-export function fixBrief(s: Subtask, worktree: string, review: string): string {
-  return `${taskBrief(s, worktree)}
+export function fixBrief(s: Subtask, worktree: string, plan: Plan, review: string): string {
+  return `${taskBrief(s, worktree, plan)}
 
 A reviewer asked for changes. Fix the points below, then update HANDOFF.md.
 
