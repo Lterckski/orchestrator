@@ -34,13 +34,15 @@ Rules for the plan:
 - Subtasks that could run at the same time MUST NOT change the same file. If two need the same file, make one depend on the other.
 - If a subtask uses code another subtask writes (calls it, loads its file, tests it or documents it), it MUST list that subtask in dependsOn, so it starts from the real code. Subtasks that run at the same time can't see each other's work and must not need to guess at it.
 - ${ownerRule}
-- doneCheck: one shell command that proves the subtask works (for example "npm test"), or null when only a review can check it. Checking that files exist proves nothing. It must not use git, rm, curl, wget or sudo.
+- One job owns everything a person sees and does on a screen: its layout, its look and the code behind its buttons and keys. Split off what stands alone, such as logic with tests, data or docs. If the user asked for a different split, follow it, and say in "good" which job owns how the screen behaves.
+- good: 3 to 6 points a person could check by using the finished work, for this subtask. The user wants the best version of what they asked for, so write down what a careful maker of this kind of thing would never leave out, also when the goal doesn't mention it: what is shown after every action, what happens on mistakes, empty input and very long input, how it looks on a small window. Be concrete: "While typing 12 + 3 the display shows 12 + 3, not only the last number", not "good usability". Stay inside the goal: no extra features.
+- doneCheck: one shell command that proves the subtask works (for example "npm test"), or null when only a review can check it. A command that only checks that files or words exist (grep, test -f) proves nothing: use null instead. It must not use git, rm, curl, wget or sudo.
 
 Otherwise reply with only this JSON in a \`\`\`json block, nothing else:
 {
   "goal": "<the goal>",
   "subtasks": [
-    { "id": "t1", "title": "<short imperative>", "owner": ${ctx.only ? `"${ctx.only}"` : '"claude" | "agy"'}, "files": ["<path>", ...], "dependsOn": ["<id>", ...], "doneCheck": "<command>" | null }
+    { "id": "t1", "title": "<short imperative>", "owner": ${ctx.only ? `"${ctx.only}"` : '"claude" | "agy"'}, "files": ["<path>", ...], "dependsOn": ["<id>", ...], "good": ["<point>", ...], "doneCheck": "<command>" | null }
   ]
 }`;
 }
@@ -66,6 +68,9 @@ ${plan.goal}
 ${others.length ? `Other agents do the other parts:\n${others.map((o) => `- ${o.id}: ${o.title} (${o.files.join(', ') || 'files not listed'}). ${o.status === 'merged' ? 'Done, its files are in this folder.' : 'Not in this folder.'}`).join('\n')}\n` : ''}`;
 }
 
+/** What the finished work has to live up to, from the approved plan. */
+const goodPoints = (s: Subtask) => (s.good?.length ? `\nWhat good looks like. The finished work must do all of this:\n${s.good.map((g) => `- ${g}`).join('\n')}\n` : '');
+
 /** What the user asked for in the chat after approving the plan. */
 function asked(s: Subtask): string {
   if (!s.asks?.length) return '';
@@ -84,13 +89,20 @@ Task ${s.id}: ${s.title}
 Files you may change: ${s.files.join(', ') || 'only the ones this task needs'}
 Done when: ${s.doneCheck ? `\`${s.doneCheck}\` passes` : 'a reviewer can confirm the task is complete'}
 
-${around(s, plan)}${asked(s)}
+${around(s, plan)}${goodPoints(s)}${asked(s)}
 Rules:
 - Follow CLAUDE.md or AGENTS.md in this folder if present.
 - Change only ${s.files.length ? 'the files listed above' : 'the files this task needs'} (and ${STEPS_FILE} and HANDOFF.md, see below)${s.asks?.length ? ', plus any other file that a change the user asked for needs' : ''}, and only inside this folder.
 - Commands: you may run read-only ones (${READ_ONLY.join(', ')})${s.doneCheck ? ` and \`${s.doneCheck}\`` : ''}. Any other command, also inside a pipe, is refused and ends your job, so don't try git, rm, curl, wget, sudo or installs. Do not commit or push.
 - Do the work yourself. Do not start other agents or sessions.
-- Stop when the task is done${s.doneCheck ? ` and \`${s.doneCheck}\` passes` : ''}. Do not add features that were not asked for.
+- Stop when the task is done${s.doneCheck ? ` and \`${s.doneCheck}\` passes` : ''}. That check is the floor, not the goal.
+
+Quality: the user wants the best version of this task, not the least you can get away with. A word like "simple" in the goal limits how many features there are, never how well they are made.
+- Before you write anything, picture a person using the result. Everything they do needs a visible response, and what they are in the middle of must stay visible.
+- Handle what real use brings: wrong or empty input, very long text and numbers, doing things in an odd order, the keyboard as well as the mouse, small windows.
+- For anything people look at, make deliberate choices that suit this product: one clear type scale, even spacing, a small palette with readable contrast, distinct hover, pressed, focus and disabled states. Follow the project's own style if it has one. Avoid the look of a default template.
+- Finish what you were given instead of adding features nobody asked for. If the code you use offers something the user needs to see, show it.
+- Before the last step, read your work once more as a demanding user of it, and fix what you would complain about.
 
 First step: write ${STEPS_FILE} in this folder with 3 to 6 short steps for this task, one per line, like "- [ ] Read how sign-in works". The user watches this file while you work, so change a step to "- [x]" as soon as it is done, before you start the next one. Then carry on with the task.
 
@@ -106,7 +118,7 @@ export function reviewPrompt(s: Subtask, plan: Plan, r: { diff: string; checkRes
 Files it was allowed to change: ${s.files.join(', ') || 'any it needs for the task'}
 Done-check result: ${r.checkResult}
 
-${around(s, plan)}${asked(s)}
+${around(s, plan)}${goodPoints(s)}${asked(s)}
 <handoff>
 ${r.handoff || '(none)'}
 </handoff>
@@ -116,6 +128,7 @@ ${r.diff || '(empty diff)'}
 </diff>
 
 Check that the change does the task, stays inside the allowed files${s.asks?.length ? ' (or files that a change the user asked for needs), does every change the user asked for,' : ','} and has no bugs you can point to. Do not edit files. If you run commands, use only ${READ_ONLY.join(', ')}. Any other command, also inside a pipe, is refused and ends your review.
+Judge it as the person who asked for it and will use it, not only as a programmer. Walk through what they would do, one action at a time, and say what they see after each. Say CHANGES when something is broken, when a point of what good looks like isn't met, or when a person would notice something missing, confusing or unfinished: no visible response to an action, text that overflows or is hard to read, a look like an unstyled template. Don't pass such a thing as "minor" or "not blocking". Don't ask for features outside the goal, and don't say CHANGES for matters of taste or for code style nobody but a programmer would notice.
 Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES", then short numbered points, each naming the file and line. If the change relies on code that isn't in this folder, end with a section "Assumes": the exact names, arguments and return values it counts on. You can't confirm those, so don't call them correct.`;
 }
 
@@ -126,7 +139,7 @@ export function togetherPrompt(plan: Plan, r: { done: Subtask[]; fixable: string
   // The prompt is a command-line argument, which has a size limit, and the folder holds the full files anyway.
   const diff = r.diff.length > MAX_DIFF ? `${r.diff.slice(0, MAX_DIFF)}\n(cut here because it is long: read the rest in the files)` : r.diff;
   const missing = plan.subtasks.filter((s) => !r.done.includes(s));
-  const list = (jobs: Subtask[]) => jobs.map((s) => `- ${s.id}: ${s.title} (${s.files.join(', ')})`).join('\n');
+  const list = (jobs: Subtask[]) => jobs.map((s) => `- ${s.id}: ${s.title} (${s.files.join(', ')})${(s.good ?? []).map((g) => `\n  - must: ${g}`).join('')}`).join('\n');
   return `You are checking the combined work of several agents. Each did one part without always seeing the others', and each part was reviewed alone. This folder holds all the parts together.
 
 <goal>
@@ -147,8 +160,8 @@ ${r.notes || '(none)'}
 ${diff}
 </diff>
 
-Find out whether the parts work together. For every place where one part uses another, open both files and compare what is called with what is really there: names, how it is exported and loaded, arguments, return values, errors, ids and class names, paths. Then follow the main things a user would do from start to end. Treat every assumption in the notes as unproven until you have seen the code. Do not edit files. If you run commands, use only ${READ_ONLY.join(', ')}. Any other command, also inside a pipe, is refused and ends your check.
-Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES". Say CHANGES only when something would not work, not for style. With CHANGES, make the second line "JOB: <id>", the one part to change so that it all works (one of: ${r.fixable.join(', ')}). Then short numbered points, each naming the file and line. The agent that fixes it may not have the other parts' files, so quote the exact names, arguments and return values it needs.`;
+Find out whether the parts work together, and whether the whole is good enough to hand to the person who asked for it. For every place where one part uses another, open both files and compare what is called with what is really there: names, how it is exported and loaded, arguments, return values, errors, ids and class names, paths. Then use it in your head as that person, from start to end, one action at a time: what do they see after each? Check every "must" above. Treat every assumption in the notes as unproven until you have seen the code. Do not edit files. If you run commands, use only ${READ_ONLY.join(', ')}. Any other command, also inside a pipe, is refused and ends your check.
+Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES". Say CHANGES when something would not work, when a "must" isn't met, or when the person would notice something missing, confusing or unfinished, such as an action without a visible response or a part that is built but never shown. If you catch yourself writing that something is missing but "doesn't stop anything from working", that is a CHANGES. Not for taste, for code style or for features outside the goal. With CHANGES, make the second line "JOB: <id>", the one part to change so that it all works (one of: ${r.fixable.join(', ')}). Then short numbered points, each naming the file and line. The agent that fixes it may not have the other parts' files, so quote the exact names, arguments and return values it needs.`;
 }
 
 /** The verdict on the combined work, and the job to change. With no usable name it is the last one, which builds on the others. */

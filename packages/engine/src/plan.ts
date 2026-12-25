@@ -10,6 +10,8 @@ export interface Subtask {
   dependsOn: string[];
   /** A command that proves it works, or null for "review only". */
   doneCheck: string | null;
+  /** What the finished work must do for the person using it. Briefs and reviews hold the work to it. */
+  good?: string[];
   status: Status;
   note?: string;
   /** The merge commit, once merged. */
@@ -75,7 +77,8 @@ export function validatePlan(raw: unknown, at: { base: string; baseSha: string; 
     const check = typeof s.doneCheck === 'string' && s.doneCheck.trim() ? s.doneCheck.trim() : null;
     subtasks.push({
       id, title: String(s.title ?? ''), owner: owner as Owner,
-      files: isStrList(s.files) ? s.files : [], dependsOn: deps, doneCheck: check, status: 'planned',
+      files: isStrList(s.files) ? s.files : [], dependsOn: deps, doneCheck: check,
+      ...(isStrList(s.good) && s.good.length && { good: s.good.slice(0, 8) }), status: 'planned',
     });
   }
   for (const s of subtasks) for (const d of s.dependsOn) if (!ids.has(d)) errors.push(`${s.id}: unknown dependency ${d}`);
@@ -166,5 +169,6 @@ export function renderPlanMd(plan: Plan): string {
     '|----|---------|-------|-------|------------|------------|--------|',
     ...rows,
     '',
+    ...plan.subtasks.flatMap((s) => (s.good?.length ? [`What good looks like for ${s.id}:`, ...s.good.map((g) => `- ${g}`), ''] : [])),
   ].join('\n');
 }
