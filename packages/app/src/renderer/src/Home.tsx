@@ -217,8 +217,10 @@ export function Home({ repo, repoError, checking, goal, setGoal, canPlan, onPlan
       </div>
       <div className="under">
         {repoError ? (
-          <p className="alert" data-testid="repo-error" role="alert">
+          <p className="warn" data-testid="repo-error" role="alert">
             {repoError}
+            <br />
+            You can still plan this goal: it gets a new task folder.
           </p>
         ) : out ? (
           <p className="warn">
