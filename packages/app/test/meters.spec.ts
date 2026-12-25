@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { setup, two } from '../../engine/test/agents';
 import { fakeBin, tempDir } from '../../engine/test/fakes';
 
-// Usage meters: agy quota left (from `agy usage --json`) and what this project's claude runs used.
+// Usage meters: agy quota used (from `agy usage --json`) and what this project's claude runs used.
 const usage = {
   status: 'SUCCESS',
   command: {
@@ -23,7 +23,7 @@ const usage = {
   },
 };
 
-test('meters show agy quota left and claude usage, and update after a run', async () => {
+test('meters show agy quota used and claude usage, and update after a run', async () => {
   const s = setup(two);
   writeFileSync(join(s.bins, 'agy.usage'), JSON.stringify(usage));
   const app = await electron.launch({
@@ -33,11 +33,12 @@ test('meters show agy quota left and claude usage, and update after a run', asyn
   const page = await app.firstWindow();
 
   // The sidebar shows the window that runs out first; the panel shows them all.
-  await expect(page.getByRole('meter', { name: 'Antigravity usage left' })).toHaveAttribute('aria-valuenow', '15');
+  await expect(page.getByRole('meter', { name: 'Antigravity usage' })).toHaveAttribute('aria-valuenow', '85');
   await expect(page.getByTestId('agy-usage')).toHaveClass(/low/);
+  await expect(page.getByTestId('agy-usage')).toContainText('85% used');
   await expect(page.getByTestId('claude-usage')).toContainText('Not known yet');
   await page.getByTestId('agy-usage').click();
-  await expect(page.getByTestId('agy-details')).toContainText('86% left');
+  await expect(page.getByTestId('agy-details')).toContainText('14% used');
   await expect(page.getByTestId('claude-details')).toContainText('No recent reading.');
   await page.keyboard.press('Escape');
 
@@ -49,6 +50,22 @@ test('meters show agy quota left and claude usage, and update after a run', asyn
   await expect(page.getByRole('heading', { name: /ready to merge/ })).toBeVisible({ timeout: 20_000 });
   await page.getByTestId('claude-usage').click();
   await expect(page.getByTestId('claude-details')).toContainText('3 runs in this project, $0.50 at list price');
+  await app.close();
+});
+
+test('the plan warns how much of an agent is used when it is nearly out', async () => {
+  const s = setup(two);
+  writeFileSync(join(s.bins, 'agy.usage'), JSON.stringify(usage).replace('0.15', '0.06'));
+  const app = await electron.launch({
+    args: ['.', '--no-sandbox'],
+    env: { ...process.env, ORCH_HOME: tempDir('home-'), ORCH_TEST_REPO: s.repo, CLAUDE_BIN: s.opts.claudeBin, AGY_BIN: s.opts.agyBin },
+  });
+  const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Project or folder' }).click();
+  await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
+  await page.getByLabel('Your goal').fill('add two files');
+  await page.getByRole('button', { name: 'Plan it' }).click();
+  await expect(page.locator('.banner')).toContainText('Antigravity is at 94% used. It may not finish its jobs.');
   await app.close();
 });
 
@@ -64,7 +81,7 @@ test('meters stay quiet when agy usage is unavailable', async () => {
   await app.close();
 });
 
-test('Claude bars show what is left from the last claude report', async () => {
+test('Claude bars show what is used from the last claude report', async () => {
   const s = setup(two);
   const home = tempDir('home-');
   const soon = Math.floor(Date.now() / 1000) + 7200;
@@ -74,10 +91,10 @@ test('Claude bars show what is left from the last claude report', async () => {
     env: { ...process.env, ORCH_HOME: home, ORCH_TEST_REPO: s.repo, CLAUDE_BIN: s.opts.claudeBin, AGY_BIN: s.opts.agyBin },
   });
   const page = await app.firstWindow();
-  await expect(page.getByRole('meter', { name: 'Claude usage left' })).toHaveAttribute('aria-valuenow', '49');
+  await expect(page.getByRole('meter', { name: 'Claude usage' })).toHaveAttribute('aria-valuenow', '51');
   await page.getByTestId('claude-usage').click();
-  await expect(page.getByTestId('claude-details')).toContainText('56% left');
-  await expect(page.getByTestId('claude-details')).toContainText('49% left');
+  await expect(page.getByTestId('claude-details')).toContainText('44% used');
+  await expect(page.getByTestId('claude-details')).toContainText('51% used');
   await app.close();
 });
 
@@ -93,7 +110,7 @@ test('Check now reads Claude limits before any project is picked', async () => {
   const page = await app.firstWindow();
   await page.getByTestId('claude-usage').click();
   await page.getByRole('button', { name: 'Check now' }).click();
-  await expect(page.getByRole('meter', { name: 'Claude usage left' })).toHaveAttribute('aria-valuenow', '70');
+  await expect(page.getByRole('meter', { name: 'Claude usage' })).toHaveAttribute('aria-valuenow', '30');
   await app.close();
 });
 
@@ -110,12 +127,12 @@ test('an old Claude reading says how old it is and can be refreshed', async () =
     env: { ...process.env, ORCH_HOME: home, CLAUDE_BIN: claude, AGY_BIN: s.opts.agyBin },
   });
   const page = await app.firstWindow();
-  const weekly = page.getByRole('meter', { name: 'Claude usage left' });
-  await expect(weekly).toHaveAttribute('aria-valuenow', '99');
+  const weekly = page.getByRole('meter', { name: 'Claude usage' });
+  await expect(weekly).toHaveAttribute('aria-valuenow', '1');
   await page.getByTestId('claude-usage').click();
   await expect(page.getByTestId('claude-age')).toHaveText('as of 18h ago');
   await page.getByRole('button', { name: 'Refresh' }).click();
-  await expect(weekly).toHaveAttribute('aria-valuenow', '91');
+  await expect(weekly).toHaveAttribute('aria-valuenow', '9');
   await expect(page.getByTestId('claude-age')).toHaveCount(0);
   await app.close();
 });

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { QuotaBucket } from '@orchestrator/engine';
 import type { Usage } from '../../preload/index';
-import { AGENTS, backAt, bucketsOf, clock, tightest } from './agents';
+import { AGENTS, backAt, bucketsOf, clock, tightest, usedPct } from './agents';
 
 const LOW = 0.2;
 
-/** Usage left for both agents. Read when it opens, every minute, after each job and when the window comes back to the front. */
+/** Usage of both agents. Read when it opens, every minute, after each job and when the window comes back to the front. */
 export function useUsage(repo: string | null) {
   const api = window.orchestrator;
   const [usage, setUsage] = useState<Usage | null>(null);
@@ -40,9 +40,9 @@ export function Meters({ usage, onRead }: { usage: Usage | null; onRead: () => v
           <button key={id} className={`meter ${id} ${state}`} data-testid={`${id}-usage`} aria-expanded={open} title="Show usage details" onClick={() => setOpen(!open)}>
             <span className="meter-top">
               <span>{name}</span>
-              <span className="num">{!usage ? '…' : !b ? 'Not known yet' : back ? `Back at ${back}` : `${Math.round(b.left * 100)}% left`}</span>
+              <span className="num">{!usage ? '…' : !b ? 'Not known yet' : back ? `Back at ${back}` : `${usedPct(b)}% used`}</span>
             </span>
-            {b && <Bar name={`${name} usage left`} left={b.left} />}
+            {b && <Bar name={`${name} usage`} used={usedPct(b)} />}
           </button>
         );
       })}
@@ -50,10 +50,10 @@ export function Meters({ usage, onRead }: { usage: Usage | null; onRead: () => v
   );
 }
 
-function Bar({ name, left }: { name: string; left: number }) {
+function Bar({ name, used }: { name: string; used: number }) {
   return (
-    <span role="meter" aria-label={name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(left * 100)} className="track">
-      <span className="fill" style={{ transform: `scaleX(${left})` }} />
+    <span role="meter" aria-label={name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={used} className="track">
+      <span className="fill" style={{ transform: `scaleX(${used / 100})` }} />
     </span>
   );
 }
@@ -105,8 +105,8 @@ function Window({ name, b }: { name: string; b: QuotaBucket }) {
   return (
     <p className="window">
       <span>{b.window === '5h' ? 'This 5 hours' : b.window === 'weekly' ? 'This week' : b.label}</span>
-      <span className="num" aria-label={`${name} ${b.label.toLowerCase()} left`}>
-        {Math.round(b.left * 100)}% left{b.resetsAt && b.left < 1 && `, refills ${clock(b.resetsAt)}`}
+      <span className="num" aria-label={`${name} ${b.label.toLowerCase()} used`}>
+        {usedPct(b)}% used{b.resetsAt && b.left < 1 && `, refills ${clock(b.resetsAt)}`}
       </span>
     </p>
   );

@@ -60,3 +60,6 @@
 ## 2026-12-25 (browser preview)
 - A Preview button on Review and Done opens what a run made in a browser inside Cadre. On Review it shows the ticked jobs together before anything is merged (with none ticked, or between waves, the job that is open); on Done, the project as it is now. HTML files open right away. A project with a `dev` or `start` script is started after a yes in a dialog, and stopped when the preview closes. Everything happens in a throwaway copy. Engine: `openPreview`, `closePreview`, `localUrl`.
 - Checked with fake agents, and with a real Vite project on Linux. Not yet tried on the Mac.
+
+## 2026-12-25 (usage shown as used)
+- The sidebar meters, the usage popup and the plan's low-usage warning say "% used" instead of "% left". The bars fill up as usage grows. The amber (80% used) and red (all used) points are the same as before.
