@@ -50,3 +50,9 @@
 
 ## 2026-12-25
 - Fixed: Antigravity could stop with no plan in a new task folder, because it checked which tools are installed (`ls -la && which node python3 || true`) and `which` and `true` weren't allowed. They are now, the planning prompt lists the allowed commands, and a refused command gives a plain message instead of agy's advice to skip permissions.
+
+## 2026-12-25 (jobs that fit together)
+- After the calculator run: a job that uses another job's file waits for it (the planner is told so, and a title that names the file is enough). Briefs and reviews carry the goal and the other jobs, and guesses about unseen code go in an "Assumes" section.
+- When two or more jobs are done, Cadre combines them in a separate worktree, runs their checks there and has one agent read whether they work together. The result shows on the Run, Review and Done screens, and the job that has to change can be sent back with "Ask for the fix". This costs one extra agent run per goal.
+- A job stopped by a refused command gets one more go on top of its work before it counts as failed.
+- Tested with fake agents only: 174 engine tests, 65 app tests.
