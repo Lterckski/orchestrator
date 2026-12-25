@@ -6,7 +6,9 @@ import { Columns } from './Columns';
 import { emptyDesks, type Desks } from './desks';
 import { finished, onNow, outOfUsage, plural, sayJob, timer, waves, whyNot } from './jobs';
 import { LiveJob, Office } from './Office';
+import type { AgentChoices } from './Home';
 import type { Page } from './pages';
+import { RunChat } from './RunChat';
 import type { Tab } from './ReviewScreen';
 import { Prose, Segments } from './Ui';
 import { lineCounts, useJob } from './useJob';
@@ -19,13 +21,15 @@ type Props = {
   usage: Usage | null;
   view: BoardView;
   setView: (v: BoardView) => void;
+  agents: AgentChoices;
+  onChange: (id: string, text: string) => Promise<string | void>;
   onGive: (ids: string[], owner: Owner) => void;
   onGate: (yes: boolean) => void;
   /** Look at a job from close by while the run goes on. */
   onLook: (id: string, tab?: Tab) => void;
 };
 
-export function RunScreen({ page, plan, usage, view, setView, onGive, onGate, onLook }: Props) {
+export function RunScreen({ page, plan, usage, view, setView, agents, onChange, onGive, onGate, onLook }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const done = plan.subtasks.filter(finished).length;
   const job = plan.subtasks.find((s) => s.id === open);
@@ -59,17 +63,20 @@ export function RunScreen({ page, plan, usage, view, setView, onGive, onGate, on
           <OutBanner key={a.id} owner={a.id} plan={plan} usage={usage} onGive={onGive} />
         ))}
       </div>
-      <div className="split">
-        <div className={`scroll${page.gate ? ' has-gate' : ''}`}>
-          {view === 'office' ? (
-            <Office desks={page.desks} plan={plan} usage={usage} onLook={onLook} />
-          ) : (
-            rows.map((jobs, i) => <Wave key={i} n={i + 1} jobs={jobs} page={page} plan={plan} usage={usage} open={open} setOpen={setOpen} />)
-          )}
+      <div className="run-body">
+        <div className="split">
+          <div className={`scroll${page.gate ? ' has-gate' : ''}`}>
+            {view === 'office' ? (
+              <Office desks={page.desks} plan={plan} usage={usage} onLook={onLook} />
+            ) : (
+              rows.map((jobs, i) => <Wave key={i} n={i + 1} jobs={jobs} page={page} plan={plan} usage={usage} open={open} setOpen={setOpen} />)
+            )}
+          </div>
+          {job && view === 'board' && page.repo && <JobPanel key={job.id} repo={page.repo} plan={plan} s={job} desks={page.desks} usage={usage} onClose={() => setOpen(null)} />}
         </div>
-        {job && view === 'board' && page.repo && <JobPanel key={job.id} repo={page.repo} plan={plan} s={job} desks={page.desks} usage={usage} onClose={() => setOpen(null)} />}
+        {page.gate && page.repo && <GatePanel gate={page.gate} plan={plan} repo={page.repo} onGate={onGate} onLook={onLook} />}
       </div>
-      {page.gate && page.repo && <GatePanel gate={page.gate} plan={plan} repo={page.repo} onGate={onGate} onLook={onLook} />}
+      {page.repo && <RunChat id={page.key} repo={page.repo} plan={plan} desks={page.desks} agents={agents} job={job} onJob={setOpen} first="question" onChange={onChange} />}
     </>
   );
 }

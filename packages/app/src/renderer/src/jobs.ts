@@ -1,10 +1,10 @@
 import type { Owner, Plan, Subtask } from '@orchestrator/engine';
-import { waves } from '@orchestrator/engine/dist/plan.js';
+import { newAsks, waves } from '@orchestrator/engine/dist/plan.js';
 import type { Usage } from '../../preload/index';
 import { backAt, nameOf } from './agents';
 import type { Desks } from './desks';
 
-export { waves };
+export { newAsks, waves };
 
 /** How the last review of a job went, read from its note ("agy review: PASS; check: pass"). */
 export function reviewOf(s: Subtask): { by: Owner; verdict?: 'PASS' | 'CHANGES'; checkFailed: boolean; self: boolean } | null {
@@ -48,7 +48,7 @@ export function sayJob(s: Subtask, plan: Plan, desks: Desks, usage: Usage | null
     case 'working': {
       const now = onNow(desks, s.id);
       if (now?.kind === 'review') return { icon: '', tone: 'run', text: now.by === s.owner ? `${nameOf(now.by)} is reviewing its own work` : `${nameOf(now.by)} is reviewing` };
-      return { icon: '', tone: 'run', text: now?.kind === 'fix' ? 'Fixing the review points' : 'Working' };
+      return { icon: '', tone: 'run', text: now?.kind === 'fix' ? (newAsks(s).length ? 'Making your change' : 'Fixing the review points') : 'Working' };
     }
     case 'reviewed':
       if (!r?.verdict) return { icon: '⚠', tone: 'warn', text: "The review didn't finish" };

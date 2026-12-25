@@ -281,6 +281,10 @@ button.card.planned { opacity: 0.6; }
 .ask-bar .row { display: flex; align-items: center; gap: 8px; }
 .ask-bar textarea { padding: 10px 14px; field-sizing: content; max-height: 160px; }
 .ask-bar .working { flex: none; }
+.ask-bar .seg { align-self: center; }
+.ask-bar select { width: auto; max-width: 200px; min-height: 38px; text-overflow: ellipsis; }
+.answering { padding-bottom: 10px; }
+.answering p { flex: 1; }
 .send { width: 34px; padding: 0; display: grid; place-items: center; flex: none; }
 
 /* Planning */
@@ -300,6 +304,7 @@ p.working { display: inline-flex; align-items: center; gap: 10px; font-size: 13p
 .progress > div { height: 4px; background: var(--text); transform-origin: left; transition: transform 400ms var(--ease); }
 .run-head .banner { flex: 1 0 100%; margin-top: 4px; }
 .split { flex: 1; min-height: 0; display: flex; }
+.run-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .has-gate { padding-bottom: 260px; }
 .job-panel { width: 340px; max-width: 48%; flex: none; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 16px 18px 24px; border-left: 1px solid var(--rule); background: var(--desk); animation: enter 200ms var(--ease); }
 .panel-head { display: flex; align-items: flex-start; gap: 8px; }
@@ -323,7 +328,8 @@ p.working { display: inline-flex; align-items: center; gap: 10px; font-size: 13p
 .review-row button span + span { font-size: 12px; font-weight: 400; padding-top: 2px; }
 .already { padding: 14px 8px 4px; }
 .rerun-all { margin: 14px 8px; }
-.review-detail { min-width: 0; overflow: auto; padding: 20px 24px 24px; }
+.review-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.review-detail { flex: 1; min-width: 0; overflow: auto; padding: 20px 24px 24px; }
 .detail-head { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; }
 .detail-head .grow { flex: 1 1 280px; }
 .detail-head h3 { font-size: 16px; overflow-wrap: anywhere; }
@@ -447,6 +453,7 @@ p.working { display: inline-flex; align-items: center; gap: 10px; font-size: 13p
   .review { display: block; overflow: auto; }
   .review-list { border-right: 0; border-bottom: 1px solid var(--rule); overflow: visible; }
   .review-detail { overflow: visible; }
+  .review-side .ask-bar { position: sticky; bottom: 0; background: var(--ink); }
   .office { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, ::backdrop { animation: none !important; transition: none !important; } }
