@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
@@ -9,6 +9,7 @@ import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrie
 import { STEPS_FILE, actionOf, parseSteps, type Step } from './progress.js';
 import type { AgentResult, AgentSettings } from './types.js';
 import { forgetGoal, noteGoal } from './projects.js';
+import { newTaskFolder, tasksRoot } from './tasks.js';
 
 export type EngineEvent =
   | { type: 'status'; id: string; status: Subtask['status']; note?: string }
@@ -120,6 +121,7 @@ export async function planOrReply(
       : await runClaude({ ...run, bin: opts.claudeBin, settings: opts.agents?.claude });
   const name = AGENT_NAMES[by];
   if (r.outcome === 'stopped') throw new Error('Planning was stopped.');
+  if (r.outcome === 'failed' && r.denied && !r.response.trim()) throw new Error(`Planning failed: ${name} tried a command it may not run, so it stopped. Try again.`);
   if (r.outcome !== 'done') throw new Error(r.outcome === 'cap' ? `${name} has hit its usage limit, so it cannot plan right now.` : `Planning failed: ${r.response || r.rawErr.trim() || 'no answer'}`);
   const raw = extractJson(r.response) as { reply?: unknown };
   if (raw && typeof raw.reply === 'string' && raw.reply.trim()) return { reply: raw.reply.trim(), by };
@@ -159,6 +161,17 @@ export function discardPlan(repo: string, plan: Plan): void {
   if (!plan.run || plan.subtasks.some((s) => s.status !== 'planned')) throw new Error('This run has already started, so it cannot be discarded.');
   forgetGoal(repo, plan.run);
   rmSync(historyDir(repo, plan.run), { recursive: true, force: true });
+}
+
+/** Give an approved plan its own task folder, named after its goal, and remove the draft it was planned in. Returns the folder. */
+export async function keepTask(draft: string, plan: Plan, root = tasksRoot()): Promise<string> {
+  const dir = await newTaskFolder(plan.goal, root);
+  cpSync(stateDirOf(draft), stateDirOf(dir), { recursive: true });
+  const { repo, base, baseSha } = await preflight(dir);
+  Object.assign(plan, { base, baseSha });
+  savePlan(repo, plan);
+  rmSync(draft, { recursive: true, force: true });
+  return repo;
 }
 
 /** Give a job that is on hold or failed to the other agent while the run is going. The run starts it by itself. */

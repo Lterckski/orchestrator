@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { preflight, addWorktree, commitAll, diffAgainst, merge, removeWorktree } from '../src/git.js';
+import { preflight, addWorktree, commitAll, diffAgainst, merge, removeWorktree, discardWorktree } from '../src/git.js';
 import { tempDir } from './fakes.js';
 
 function repo(): string {
@@ -64,5 +64,31 @@ describe('git', () => {
     execFileSync('git', ['commit', '-qam', 'ours'], { cwd: dir });
     await expect(merge(dir, 't1', 'm')).rejects.toThrow(/conflict/);
     expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('ours\n');
+  });
+
+  it('makes and removes worktrees one at a time, since git trips over a half-made one', async () => {
+    const dir = repo();
+    await addWorktree(dir, 't0', 'main');
+    // A git that notes when another `git worktree` command is still going.
+    const bin = tempDir();
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(bin, 'git'), `#!/bin/sh
+[ "$1" = worktree ] || exec "${real}" "$@"
+mkdir "${bin}/busy" 2>/dev/null || touch "${bin}/overlap"
+sleep 0.1
+"${real}" "$@"; code=$?
+rmdir "${bin}/busy" 2>/dev/null
+exit $code
+`, { mode: 0o755 });
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    try {
+      const failing = addWorktree(dir, 't0', 'main'); // one that fails must not hold up the rest
+      await Promise.all([expect(failing).rejects.toThrow(/already exists/), addWorktree(dir, 't1', 'main'), discardWorktree(dir, 't0'), addWorktree(dir, 't2', 'main')]);
+    } finally {
+      process.env.PATH = path;
+    }
+    expect(existsSync(join(bin, 'overlap'))).toBe(false);
+    expect(['t0', 't1', 't2'].map((id) => existsSync(join(dir, 'orchestrator/worktrees', id)))).toEqual([false, true, true]);
   });
 });

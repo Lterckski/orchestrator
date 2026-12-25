@@ -5,6 +5,7 @@ import { readGoals } from '../src/projects.js';
 import { makePlan, planOrReply, moveJob, runDirOf, runAll, resumeHeld, mergeApproved, loadPlan, type EngineEvent } from '../src/orchestrate.js';
 import { readLedger } from '../src/ledger.js';
 import { setup, two } from './agents.js';
+import { fakeBin } from './fakes.js';
 
 describe('orchestrate', () => {
   it('plans without starting any job', async () => {
@@ -24,6 +25,13 @@ describe('orchestrate', () => {
     expect(r).toEqual({ reply: 'Hi! What should we build?', by: 'claude' });
     expect(existsSync(join(repo, 'orchestrator/plan.json'))).toBe(false);
     await expect(makePlan(repo, 'hey', opts)).rejects.toThrow(/Hi! What should we build\?/);
+  });
+
+  it('says in plain words that a refused command stopped the planner, without passing on advice to skip permissions', async () => {
+    const { repo, bins, opts } = setup(two);
+    const agyBin = fakeBin(bins, 'agy', `echo '{"status":"SUCCESS","response":""}'; echo 'auto-denied. re-run with --dangerously-skip-permissions' >&2`);
+    const failed = await planOrReply(repo, 'g', { ...opts, agyBin, planner: 'agy' }).catch((e: Error) => e.message);
+    expect(failed).toBe('Planning failed: Antigravity tried a command it may not run, so it stopped. Try again.');
   });
 
   it('lets agy write the plan, read-only', async () => {
