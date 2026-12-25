@@ -30,9 +30,17 @@ function describe(e: Exclude<EngineEvent, { type: 'progress' }>): string {
     case 'agent-end': return `■ ${e.id}: ${e.agent} ${e.kind} ${e.outcome}${e.verdict ? ` (${e.verdict})` : ''}`;
     case 'status': return `  ${e.id} → ${e.status}${e.note ? ` (${e.note})` : ''}`;
     case 'held': return `⚠ ${e.reason}`;
+    case 'together': return '';
     case 'message': return e.text;
   }
 }
+
+const TOGETHER = {
+  checking: 'being checked',
+  pass: 'the finished jobs fit together',
+  changes: "the finished jobs don't work together yet (see reviews/all.md)",
+  unfinished: 'the check of all jobs together did not finish',
+};
 
 export function report(repo: string, plan: Plan): string {
   const ledger = readLedger(stateDirOf(repo));
@@ -41,6 +49,7 @@ export function report(repo: string, plan: Plan): string {
   return [
     renderPlanMd(plan),
     ...plan.subtasks.filter((s) => s.note).map((s) => `${s.id}: ${s.note}`),
+    ...(plan.together ? [`Together: ${TOGETHER[plan.together.state]}`] : []),
     '',
     `Runs: claude ${runs('claude')}, agy ${runs('agy')}${caps.length ? `. Usage limit hit by: ${[...new Set(caps)].join(', ')}` : ''}`,
     `Reviews are in ${join(runDirOf(repo, plan), 'reviews')}`,
@@ -50,7 +59,7 @@ export function report(repo: string, plan: Plan): string {
 function runOptions(io: Io, plan: Plan, opts: EngineOptions): EngineOptions {
   return {
     ...opts,
-    onEvent: (e) => e.type !== 'progress' && io.print(describe(e)), // live steps are for a UI
+    onEvent: (e) => e.type !== 'progress' && e.type !== 'together' && io.print(describe(e)), // live steps are for a UI
     approveMergeBetweenWaves: async (ids) =>
       yes(await io.ask(`Later jobs need ${ids.join(', ')} first. Merge ${ids.length > 1 ? 'them' : 'it'} into ${plan.base} now? (y/n) `)),
   };

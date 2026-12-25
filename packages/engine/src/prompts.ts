@@ -108,6 +108,44 @@ Check that the change does the task, stays inside the allowed files, and has no 
 Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES", then short numbered points, each naming the file and line. If the change relies on code that isn't in this folder, end with a section "Assumes": the exact names, arguments and return values it counts on. You can't confirm those, so don't call them correct.`;
 }
 
+const MAX_DIFF = 60_000;
+
+/** Review of all finished jobs combined, in a worktree that holds them all. */
+export function togetherPrompt(plan: Plan, r: { done: Subtask[]; fixable: string[]; diff: string; checks: string; notes: string }): string {
+  // The prompt is a command-line argument, which has a size limit, and the folder holds the full files anyway.
+  const diff = r.diff.length > MAX_DIFF ? `${r.diff.slice(0, MAX_DIFF)}\n(cut here because it is long: read the rest in the files)` : r.diff;
+  const missing = plan.subtasks.filter((s) => !r.done.includes(s));
+  const list = (jobs: Subtask[]) => jobs.map((s) => `- ${s.id}: ${s.title} (${s.files.join(', ')})`).join('\n');
+  return `You are checking the combined work of several agents. Each did one part without always seeing the others', and each part was reviewed alone. This folder holds all the parts together.
+
+<goal>
+${plan.goal}
+</goal>
+
+Parts in this folder:
+${list(r.done)}
+${missing.length ? `\nParts not finished, so not here (don't report them as missing):\n${list(missing)}\n` : ''}
+Checks run on the combined work:
+${r.checks || '(none)'}
+
+<notes>
+${r.notes || '(none)'}
+</notes>
+
+<diff>
+${diff}
+</diff>
+
+Find out whether the parts work together. For every place where one part uses another, open both files and compare what is called with what is really there: names, how it is exported and loaded, arguments, return values, errors, ids and class names, paths. Then follow the main things a user would do from start to end. Treat every assumption in the notes as unproven until you have seen the code. Do not edit files. If you run commands, use only ${READ_ONLY.join(', ')}. Any other command, also inside a pipe, is refused and ends your check.
+Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES". Say CHANGES only when something would not work, not for style. With CHANGES, make the second line "JOB: <id>", the one part to change so that it all works (one of: ${r.fixable.join(', ')}). Then short numbered points, each naming the file and line. The agent that fixes it may not have the other parts' files, so quote the exact names, arguments and return values it needs.`;
+}
+
+/** The verdict on the combined work, and the job to change. With no usable name it is the last one, which builds on the others. */
+export function parseTogether(review: string, fixable: string[]): { verdict: 'PASS' | 'CHANGES'; job: string } {
+  const named = review.match(/^[\s*_`#>]*JOB:[\s*_`]*(t\d+)/im)?.[1] ?? '';
+  return { verdict: parseVerdict(review), job: fixable.includes(named) ? named : fixable[fixable.length - 1] };
+}
+
 /** One fix round after a CHANGES verdict. */
 export function fixBrief(s: Subtask, worktree: string, plan: Plan, review: string): string {
   return `${taskBrief(s, worktree, plan)}

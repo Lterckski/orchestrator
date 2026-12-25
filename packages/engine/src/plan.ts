@@ -18,6 +18,16 @@ export interface Subtask {
   fixing?: Owner;
 }
 
+/** The check of all finished jobs combined, at the end of a run: does the goal work as a whole? */
+export interface Together {
+  state: 'checking' | 'pass' | 'changes' | 'unfinished';
+  by: Owner;
+  /** The jobs that were combined. */
+  ids: string[];
+  /** What the reviewer found. */
+  review: string;
+}
+
 export interface Plan {
   /** Names this run's saved folder and branches. Missing on plans from before runs were kept apart. */
   run?: string;
@@ -29,6 +39,8 @@ export interface Plan {
   subtasks: Subtask[];
   /** How long its runs took so far, without the time spent waiting for the user. */
   tookMs?: number;
+  /** Missing until two or more jobs are done. */
+  together?: Together;
 }
 
 export const MAX_JOBS = 6;

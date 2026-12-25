@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { planPrompt, extractJson, taskBrief, reviewPrompt, fixBrief, parseVerdict } from '../src/prompts.js';
+import { planPrompt, extractJson, togetherPrompt, parseTogether, taskBrief, reviewPrompt, fixBrief, parseVerdict } from '../src/prompts.js';
 import { READ_ONLY } from '../src/types.js';
 import type { Plan, Subtask } from '../src/plan.js';
 
@@ -75,6 +75,19 @@ describe('prompts', () => {
       expect(p).not.toContain('- t1:');
       expect(p).toMatch(/"Assumes"/);
     }
+  });
+
+  it('asks whether the finished jobs work together, and reads which job has to change', () => {
+    const p = togetherPrompt(plan, { done: [s, later], fixable: ['t2'], diff: '+x', checks: 'npm test: pass', notes: 'n' });
+    expect(p).toContain('a settings app');
+    expect(p).toContain('+x');
+    expect(p).toContain('npm test: pass');
+    expect(togetherPrompt(plan, { done: [s], fixable: ['t1'], diff: 'x'.repeat(500_000), checks: '', notes: '' }).length).toBeLessThan(70_000);
+    expect(p).toMatch(/not finished.*\n- t3: the store/);
+    expect(parseTogether('VERDICT: CHANGES\nJOB: t2\n1. x', ['t1', 't2'])).toEqual({ verdict: 'CHANGES', job: 't2' });
+    expect(parseTogether('VERDICT: CHANGES\n1. x', ['t1', 't2']).job).toBe('t2'); // none named: the last one, which builds on the others
+    expect(parseTogether('VERDICT: CHANGES\nJOB: t9', ['t1'])).toEqual({ verdict: 'CHANGES', job: 't1' });
+    expect(parseTogether('VERDICT: PASS', ['t1']).verdict).toBe('PASS');
   });
 
   it('parses the verdict from the first non-empty line; anything else counts as CHANGES', () => {

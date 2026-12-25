@@ -81,7 +81,7 @@ describe('orchestrate', () => {
     // Both jobs started before either finished: they ran side by side.
     const order = events.filter((e) => e.type === 'agent-start' || e.type === 'agent-end').map((e) => `${e.type}:${e.kind}:${e.id}`);
     expect(order.slice(0, 2).sort()).toEqual(['agent-start:task:t1', 'agent-start:task:t2']);
-    expect(readLedger(join(repo, 'orchestrator')).filter((e) => e.kind !== 'plan')).toHaveLength(4);
+    expect(readLedger(join(repo, 'orchestrator')).filter((e) => e.kind !== 'plan')).toHaveLength(5); // two jobs, two reviews, one check of both together
     expect(readFileSync(join(runDirOf(repo, plan), 'handoffs/t2.md'), 'utf8')).toContain('did t2');
     // Nothing is merged yet.
     expect(existsSync(join(repo, 't1.txt'))).toBe(false);
