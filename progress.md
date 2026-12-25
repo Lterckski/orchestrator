@@ -63,3 +63,6 @@
 
 ## 2026-12-25 (usage shown as used)
 - The sidebar meters, the usage popup and the plan's low-usage warning say "% used" instead of "% left". The bars fill up as usage grows. The amber (80% used) and red (all used) points are the same as before.
+
+## 2026-12-25 (goal page header)
+- The goal takes at most two lines, 680px wide, with a "Show full goal" button when there is more. Plan, Run, Review and Done are now numbered steps on their own row, starting at the left with Stop next to them: ticked green when behind the goal, filled when on screen, ringed where the goal is while you look at another stage. Checked at 920 and 2200px wide with fake agents.
