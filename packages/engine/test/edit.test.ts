@@ -46,7 +46,7 @@ describe('changing a plan by hand', () => {
   });
 
   it('tells an agent to pick its own files when none are listed', () => {
-    expect(taskBrief(job('t1', { files: [] }), '/w')).toContain('Files you may change: only the ones this task needs');
+    expect(taskBrief(job('t1', { files: [] }), '/w', planOf())).toContain('Files you may change: only the ones this task needs');
   });
 
   it('throws away a plan that never started, and only that', async () => {

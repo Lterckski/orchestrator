@@ -44,7 +44,8 @@ describe('cli', () => {
     const { i, out, asked } = io(['y', 'y']);
     expect(await main(['start', 'g'], i, opts, repo)).toBe(0);
     expect(asked).toHaveLength(2);
-    expect(out.join('\n')).toMatch(/Runs: claude 3, agy 2/);
+    expect(out.join('\n')).toMatch(/Runs: claude 4, agy 2/);
+    expect(out.join('\n')).toMatch(/Together: the finished jobs fit together/);
     expect(out.join('\n')).toMatch(/Merged t1, t2 into main. Nothing was pushed./);
     expect(readFileSync(join(repo, 't2.txt'), 'utf8')).toBe('agy\n');
   });

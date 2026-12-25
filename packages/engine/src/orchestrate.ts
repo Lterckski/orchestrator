@@ -4,8 +4,8 @@ import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
 import { runShell } from './proc.js';
 import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf, tracksStateDir, worktreeOf } from './git.js';
-import { AGENT_NAMES, nextWave, renderPlanMd, runStatus, validatePlan, type Owner, type Plan, type RunStatus, type Subtask } from './plan.js';
-import { extractJson, fixBrief, parseVerdict, planPrompt, reviewPrompt, taskBrief, type ChatTurn } from './prompts.js';
+import { AGENT_NAMES, nextWave, renderPlanMd, runStatus, validatePlan, type Owner, type Plan, type RunStatus, type Subtask, type Together } from './plan.js';
+import { REFUSED_BEFORE, extractJson, fixBrief, parseTogether, parseVerdict, planPrompt, reviewPrompt, taskBrief, togetherPrompt, type ChatTurn } from './prompts.js';
 import { STEPS_FILE, actionOf, parseSteps, type Step } from './progress.js';
 import type { AgentResult, AgentSettings } from './types.js';
 import { forgetGoal, noteGoal } from './projects.js';
@@ -17,6 +17,8 @@ export type EngineEvent =
   | { type: 'agent-end'; id: string; agent: Owner; kind: 'task' | 'review' | 'fix'; outcome: AgentResult['outcome']; verdict?: 'PASS' | 'CHANGES' }
   /** What a running agent is doing now, and its step list (empty for reviews, and until the job writes one). */
   | { type: 'progress'; id: string; agent: Owner; kind: 'task' | 'review' | 'fix'; action: string; steps: Step[] }
+  /** `plan.together` changed: the check of all jobs combined started or ended. */
+  | { type: 'together' }
   | { type: 'held'; agent: Owner; reason: string }
   | { type: 'message'; text: string };
 
@@ -86,6 +88,7 @@ export async function openRun(repo: string, run: string): Promise<Plan> {
         s.status = 'held';
         s.note = 'cut off before it finished';
       }
+  if (plan.together?.state === 'checking') plan.together.state = 'unfinished';
   return plan;
 }
 
@@ -218,7 +221,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     emit({ type: 'status', id: s.id, status, note });
   };
 
-  const run = async (agent: Owner, s: Subtask, worktree: string, prompt: string, job: 'task' | 'review' | 'fix') => {
+  const run = async (agent: Owner, s: Pick<Subtask, 'id' | 'doneCheck'>, worktree: string, prompt: string, job: 'task' | 'review' | 'fix') => {
     opts.signal?.throwIfAborted();
     const id = job === 'fix' ? `${s.id}-fix` : s.id;
     const kind = job === 'review' ? 'review' : 'task';
@@ -244,7 +247,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     return r;
   };
 
-  const doneCheck = async (s: Subtask, wt: string) => {
+  const doneCheck = async (s: Pick<Subtask, 'doneCheck'>, wt: string) => {
     if (!s.doneCheck) return 'review only';
     const r = await runShell(s.doneCheck, { cwd: wt, timeoutMs: 15 * 60_000, signal: opts.signal });
     opts.signal?.throwIfAborted();
@@ -263,7 +266,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
   const review = async (s: Subtask, wt: string, check: string, handoff: string) => {
     const other: Owner = s.owner === 'claude' ? 'agy' : 'claude';
     const reviewer: Owner = plan.only ?? (capped[other] ? s.owner : other);
-    const prompt = reviewPrompt(s, { diff: await diffAgainst(repo, plan.base, jobRef(plan, s.id)), checkResult: check, handoff });
+    const prompt = reviewPrompt(s, plan, { diff: await diffAgainst(repo, plan.base, jobRef(plan, s.id)), checkResult: check, handoff });
     writeFileSync(join(files, 'reviews', `${s.id}.prompt.md`), prompt);
     emit({ type: 'agent-start', id: s.id, agent: reviewer, kind: 'review' });
     const r = await run(reviewer, s, wt, prompt, 'review');
@@ -278,11 +281,13 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     if (s.fixing) return fixAgain(s);
     if (capped[s.owner]) return setStatus(s, 'held', `${AGENT_NAMES[s.owner]} usage limit`);
     const wt = await addWorktree(repo, jobRef(plan, s.id), plan.base);
-    const brief = taskBrief(s, wt);
+    const brief = taskBrief(s, wt, plan);
     writeFileSync(join(files, 'tasks', `${s.id}.md`), brief);
     setStatus(s, 'working');
     emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'task' });
-    const r = await run(s.owner, s, wt, brief, 'task');
+    let r = await run(s.owner, s, wt, brief, 'task');
+    // One refused command ends an agy run without an answer, often when the work is nearly done. One more go, on top of it.
+    if (r.outcome === 'failed' && r.denied) r = await run(s.owner, s, wt, `${brief}\n\n${REFUSED_BEFORE}`, 'task');
     emit({ type: 'agent-end', id: s.id, agent: s.owner, kind: 'task', outcome: r.outcome });
     if (r.outcome === 'cap') return setStatus(s, 'held', `${AGENT_NAMES[s.owner]} usage limit`);
     if (r.outcome === 'failed') return setStatus(s, 'failed', r.denied ? 'it was refused a command it needed' : 'the agent failed; see orchestrator/runs');
@@ -305,7 +310,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
 
   /** One round of fixes for the points of a review, which is kept beside the next one. */
   const fix = async (s: Subtask, wt: string, points: string, before: string) => {
-    const brief = fixBrief(s, wt, points);
+    const brief = fixBrief(s, wt, plan, points);
     writeFileSync(join(files, 'tasks', `${s.id}.fix.md`), brief);
     emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'fix' });
     const f = await run(s.owner, s, wt, brief, 'fix');
@@ -345,6 +350,69 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     }
   };
 
+  /** Combine every finished job in a worktree of its own, run their checks there, and have one agent see if it works as a whole. */
+  const checkTogether = async () => {
+    const done = plan.subtasks.filter((s) => s.status === 'reviewed' || s.status === 'merged');
+    const fixable = done.filter((s) => s.status === 'reviewed');
+    if (opts.signal?.aborted || done.length < 2 || !fixable.length) return;
+    const team = (plan.only ? [plan.only] : (['claude', 'agy'] as const)).filter((a) => !capped[a]);
+    const t: Together = { state: 'checking', by: team[0] ?? plan.only ?? 'claude', ids: done.map((s) => s.id), review: '' };
+    const say = (state: Together['state'], review = '') => {
+      Object.assign(t, { state, review });
+      if (review) writeFileSync(join(files, 'reviews', 'all.md'), review);
+      plan.together = t;
+      savePlan(repo, plan);
+      emit({ type: 'together' });
+    };
+    /** Something doesn't fit: the job that has to change gets the points as its review, so it can be sent back like any other. */
+    const blame = (id: string, review: string) => {
+      const s = fixable.find((x) => x.id === id)!;
+      writeFileSync(join(files, 'reviews', `${id}.md`), review);
+      setStatus(s, 'reviewed', `${t.by} review: CHANGES; check: ${/; check: (.*)/.exec(s.note ?? '')?.[1] ?? 'pass'}`);
+      say('changes', review);
+    };
+    say('checking');
+    const ref = jobRef(plan, 'all');
+    try {
+      await discardWorktree(repo, ref); // left over when the app quit during a check
+      const wt = await addWorktree(repo, ref, plan.base);
+      for (const s of fixable) {
+        try {
+          await merge(wt, jobRef(plan, s.id), `Combine ${s.id}`);
+        } catch {
+          return blame(s.id, `VERDICT: CHANGES\n1. This job changes the same lines as another job, so the two can't be merged.`);
+        }
+      }
+      const diff = await diffAgainst(repo, plan.baseSha, ref);
+      const checks: string[] = [];
+      for (const c of new Set(done.flatMap((s) => s.doneCheck ?? []))) checks.push(`\`${c}\`: ${await doneCheck({ doneCheck: c }, wt)}`);
+      const notes = done.flatMap((s) => {
+        const f = join(files, 'handoffs', `${s.id}.md`);
+        return existsSync(f) ? [`${s.id}:\n${readFileSync(f, 'utf8')}`] : [];
+      });
+      const ids = fixable.map((s) => s.id);
+      const prompt = togetherPrompt(plan, { done, fixable: ids, diff, checks: checks.join('\n'), notes: notes.join('\n\n') });
+      writeFileSync(join(files, 'reviews', 'all.prompt.md'), prompt);
+      for (const by of team) {
+        t.by = by;
+        const r = await run(by, { id: 'all', doneCheck: null }, wt, prompt, 'review');
+        if (r.outcome === 'cap') continue;
+        if (r.outcome !== 'done') break;
+        const { verdict, job } = parseTogether(r.response, ids);
+        const failed = checks.filter((c) => /^`.*`: FAIL/s.test(c));
+        if (verdict === 'PASS' && !failed.length) return say('pass', r.response);
+        const points = failed.length ? `\n\nThese checks fail on the combined work:\n${failed.join('\n')}` : '';
+        return blame(job, `${r.response.replace(/VERDICT:\s*PASS/i, 'VERDICT: CHANGES')}${points}`);
+      }
+      say('unfinished');
+    } catch {
+      say('unfinished'); // stopped, or git failed: the jobs themselves are fine
+    } finally {
+      await discardWorktree(repo, ref);
+    }
+  };
+
+  delete plan.together;
   const started = Date.now();
   let waited = 0;
   const going = new Map<string, Promise<void>>();
@@ -377,6 +445,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
   await Promise.all(going.values());
   // Anything still planned can't start (its dependency failed, was held or wasn't merged).
   for (const s of plan.subtasks) if (s.status === 'planned') setStatus(s, 'held', opts.signal?.aborted ? 'stopped before it started' : 'waiting on an earlier subtask');
+  await checkTogether();
   plan.tookMs = (plan.tookMs ?? 0) + Date.now() - started - waited;
   savePlan(repo, plan);
   return plan;

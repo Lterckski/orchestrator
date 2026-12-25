@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Plan } from '@orchestrator/engine';
 import { minutes, plural } from './jobs';
+import { Together } from './RunScreen';
 import { PreviewButton } from './Preview';
 import { lineCounts } from './useJob';
 
@@ -31,6 +32,7 @@ export function DoneScreen({ repo, plan, isTask, onNew, onPlanAgain }: { repo: s
           {isTask ? `Saved ${plural(jobs.length, 'job')} to your task folder` : `Merged ${plural(jobs.length, 'job')} into ${plan.base}`}
         </h2>
         <p className="faint num sum">{sum}</p>
+        <Together plan={plan} />
         <ul>
           {jobs.map((s) => (
             <li key={s.id}>

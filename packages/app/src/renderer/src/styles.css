@@ -87,7 +87,9 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--text); f
 .alert { padding: 10px 14px; border-radius: 12px; background: rgba(229, 115, 92, 0.1); color: var(--problem); white-space: pre-wrap; overflow-wrap: anywhere; }
 .main > .alert { margin: 14px 24px 0; }
 .banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: rgba(226, 180, 92, 0.1); animation: enter 280ms var(--ease); }
+.banner.calm { background: var(--well); }
 .banner > p { flex: 1 1 300px; }
+.banner > details { flex: 1 0 100%; }
 .banner b { color: var(--changes); font-weight: 600; }
 .main > .banner { margin: 14px 24px 0; }
 .scroll > .banner { margin: 0 0 18px; }

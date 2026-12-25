@@ -19,6 +19,9 @@ export function clock(iso: string): string {
   return d.toLocaleString([], soon ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 }
 
+/** How much of a window is used, as a whole percent. */
+export const usedPct = (b: QuotaBucket) => Math.round((1 - b.left) * 100);
+
 const isOut = (b: QuotaBucket) => b.left < 0.005;
 
 /** When an agent that has run out can work again ("4:10 PM"), if its meter says so. */

@@ -54,6 +54,7 @@ export function RunScreen({ page, plan, usage, view, setView, onGive, onGate, on
             {n}
           </p>
         ))}
+        <Together plan={plan} />
         {teamOf(plan.only).map((a) => (
           <OutBanner key={a.id} owner={a.id} plan={plan} usage={usage} onGive={onGive} />
         ))}
@@ -79,6 +80,30 @@ function Clock({ since, before }: { since: number; before: number }) {
     <span className="faint small-text" data-testid="clock">
       {timer(before + secs * 1000)}
     </span>
+  );
+}
+
+/** How the check of all finished jobs combined went. Nothing to say until two jobs are done. */
+export function Together({ plan }: { plan: Plan }) {
+  const t = plan.together;
+  if (!t) return null;
+  const who = nameOf(t.by);
+  const text = {
+    checking: `${who} is checking that the finished jobs work together.`,
+    pass: `✓ ${who} checked the finished jobs together, and they fit.`,
+    changes: "⚠ The jobs passed one by one, but they don't work together yet.",
+    unfinished: "⚠ The check of all jobs together didn't finish, so nobody knows yet if they fit.",
+  }[t.state];
+  return (
+    <div className={`banner${t.state === 'pass' || t.state === 'checking' ? ' calm' : ''}`} role="status" data-testid="together">
+      <p>{text}</p>
+      {t.state === 'changes' && (
+        <details>
+          <summary>What {who} found</summary>
+          <Prose text={t.review.replace(/^[\s*_`#>]*(VERDICT|JOB):.*\n?/gim, '').trim()} />
+        </details>
+      )}
+    </div>
   );
 }
 

@@ -243,7 +243,7 @@ export function registerEngine(): void {
         agents: agentsFrom(agents),
         onEvent: (event: EngineEvent) => {
           send('engine:event', { event });
-          if (event.type === 'status') send('plan:update', { plan });
+          if (event.type === 'status' || event.type === 'together') send('plan:update', { plan });
           if (event.type === 'held') tell(event.reason, plan);
         },
         approveMergeBetweenWaves: (ids) =>

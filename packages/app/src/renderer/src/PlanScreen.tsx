@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ChatTurn, Owner, Plan, Subtask } from '@orchestrator/engine';
 import type { JobEdit, Result, Usage } from '../../preload/index';
-import { backAt, nameOf, otherOf, teamOf, tightest } from './agents';
+import { backAt, nameOf, otherOf, teamOf, tightest, usedPct } from './agents';
 import { Columns } from './Columns';
 import { Chat, StopPlanning } from './Home';
 import { plural, waves } from './jobs';
@@ -72,7 +72,7 @@ export function PlanScreen({ plan, usage, act }: { plan: Plan; usage: Usage | nu
           return (
             <div key={a.id} className="banner">
               <p>
-                <b>{at ? `${a.name} is out until ${at}.` : `${a.name} has ${Math.round(tightest(usage, a.id)!.left * 100)}% left.`}</b> It may not finish its jobs.
+                <b>{at ? `${a.name} is out until ${at}.` : `${a.name} is at ${usedPct(tightest(usage, a.id)!)}% used.`}</b> It may not finish its jobs.
               </p>
               <button className="small" onClick={() => plan.subtasks.filter((s) => s.owner === a.id).forEach((s) => act!.move(s.id, otherOf(a.id)))}>
                 Give its jobs to {nameOf(otherOf(a.id))}

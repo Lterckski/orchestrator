@@ -16,11 +16,17 @@ prompt="$2"
 id=\${prompt#*"
 Task t"}
 [ "$id" = "$prompt" ] && id= || id=t\${id%%:*}
+# together: the verdict lines of the check of all jobs together. refused-once: do the work, then get refused before the handoff.
+if [ -f "$bins/${name}.refused-once" ] && [ -n "$id" ]; then rm "$bins/${name}.refused-once"; echo ${name} >> "$id.txt"; echo 'auto-denied' >&2; printf '%s' '${wrap('')}'; exit 0; fi
 refused() { [ -f "$bins/${name}.refused" ] && { echo 'auto-denied' >&2; printf '%s' '${wrap('')}'; exit 0; }; }
 case "$*" in
   *"${planFlag}"*)
     if printf '%s' "$prompt" | grep -q 'You are planning'; then [ -f "$bins/plan.delay" ] && sleep "$(cat "$bins/plan.delay")"; cat "$bins/plan.response"; exit 0; fi
     refused
+    if printf '%s' "$prompt" | grep -q 'You are checking'; then
+      ls > "$bins/together.files"; v=$(cat "$bins/together" 2>/dev/null || echo 'VERDICT: PASS')
+      printf '%s' '${wrap('VV')}' | sed "s/VV/$v/"; exit 0
+    fi
     [ -f "$bins/${name}.review-delay" ] && sleep "$(cat "$bins/${name}.review-delay")"
     n=$(cat "$bins/${name}.reviews" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$bins/${name}.reviews"
     v=PASS; [ -f "$bins/${name}.changes" ] && v=CHANGES; [ -f "$bins/${name}.changes-once" ] && [ $n = 1 ] && v=CHANGES

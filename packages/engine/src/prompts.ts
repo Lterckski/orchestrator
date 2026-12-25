@@ -32,8 +32,9 @@ Read only what you need to plan (README, CLAUDE.md or AGENTS.md, the files the g
 Rules for the plan:
 - 2 to 6 subtasks, ids t1, t2, ... in order.
 - Subtasks that could run at the same time MUST NOT change the same file. If two need the same file, make one depend on the other.
+- If a subtask uses code another subtask writes (calls it, loads its file, tests it or documents it), it MUST list that subtask in dependsOn, so it starts from the real code. Subtasks that run at the same time can't see each other's work and must not need to guess at it.
 - ${ownerRule}
-- doneCheck: one shell command that proves the subtask works (for example "npm test"), or null when only a review can check it. It must not use git, rm, curl, wget or sudo.
+- doneCheck: one shell command that proves the subtask works (for example "npm test"), or null when only a review can check it. Checking that files exist proves nothing. It must not use git, rm, curl, wget or sudo.
 
 Otherwise reply with only this JSON in a \`\`\`json block, nothing else:
 {
@@ -55,13 +56,24 @@ export function extractJson(text: string): unknown {
   }
 }
 
+/** The goal and the jobs around this one, so an agent knows what its work has to fit. */
+function around(s: Subtask, plan: Plan): string {
+  const others = plan.subtasks.filter((o) => o.id !== s.id);
+  return `The whole goal, for context only (this task is one part of it):
+<goal>
+${plan.goal}
+</goal>
+${others.length ? `Other agents do the other parts:\n${others.map((o) => `- ${o.id}: ${o.title} (${o.files.join(', ') || 'files not listed'}). ${o.status === 'merged' ? 'Done, its files are in this folder.' : 'Not in this folder.'}`).join('\n')}\n` : ''}`;
+}
+
 /** Job brief for one subtask, for either agent. */
-export function taskBrief(s: Subtask, worktree: string): string {
+export function taskBrief(s: Subtask, worktree: string, plan: Plan): string {
   return `You are working in this folder only: ${worktree}
 Task ${s.id}: ${s.title}
 Files you may change: ${s.files.join(', ') || 'only the ones this task needs'}
 Done when: ${s.doneCheck ? `\`${s.doneCheck}\` passes` : 'a reviewer can confirm the task is complete'}
 
+${around(s, plan)}
 Rules:
 - Follow CLAUDE.md or AGENTS.md in this folder if present.
 - Change only ${s.files.length ? 'the files listed above' : 'the files this task needs'} (and ${STEPS_FILE} and HANDOFF.md, see below), and only inside this folder.
@@ -71,15 +83,19 @@ Rules:
 
 First step: write ${STEPS_FILE} in this folder with 3 to 6 short steps for this task, one per line, like "- [ ] Read how sign-in works". The user watches this file while you work, so change a step to "- [x]" as soon as it is done, before you start the next one. Then carry on with the task.
 
-Last step: write HANDOFF.md in this folder with three short sections: what you did, what you left undone, and anything the reviewer must know.`;
+Last step: write HANDOFF.md in this folder with three short sections: what you did, what you left undone, and anything the reviewer must know. If your work relies on code that isn't in this folder, add a section "Assumes" with the exact names, arguments and return values you counted on.`;
 }
 
+/** Added to the brief when the agent was cut off by a refused command: its work is still in the worktree. */
+export const REFUSED_BEFORE = `You already worked on this task, but were stopped because you ran a command that isn't on the list. Your work so far is still in this folder. Look at what is there, finish what is missing, and run only the listed commands, exactly as written.`;
+
 /** Cross-review prompt. The reviewer runs read-only. */
-export function reviewPrompt(s: Subtask, r: { diff: string; checkResult: string; handoff: string }): string {
+export function reviewPrompt(s: Subtask, plan: Plan, r: { diff: string; checkResult: string; handoff: string }): string {
   return `Review this change for task ${s.id}: ${s.title}
 Files it was allowed to change: ${s.files.join(', ') || 'any it needs for the task'}
 Done-check result: ${r.checkResult}
 
+${around(s, plan)}
 <handoff>
 ${r.handoff || '(none)'}
 </handoff>
@@ -89,12 +105,50 @@ ${r.diff || '(empty diff)'}
 </diff>
 
 Check that the change does the task, stays inside the allowed files, and has no bugs you can point to. Do not edit files. If you run commands, use only ${READ_ONLY.join(', ')}. Any other command, also inside a pipe, is refused and ends your review.
-Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES", then short numbered points, each naming the file and line.`;
+Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES", then short numbered points, each naming the file and line. If the change relies on code that isn't in this folder, end with a section "Assumes": the exact names, arguments and return values it counts on. You can't confirm those, so don't call them correct.`;
+}
+
+const MAX_DIFF = 60_000;
+
+/** Review of all finished jobs combined, in a worktree that holds them all. */
+export function togetherPrompt(plan: Plan, r: { done: Subtask[]; fixable: string[]; diff: string; checks: string; notes: string }): string {
+  // The prompt is a command-line argument, which has a size limit, and the folder holds the full files anyway.
+  const diff = r.diff.length > MAX_DIFF ? `${r.diff.slice(0, MAX_DIFF)}\n(cut here because it is long: read the rest in the files)` : r.diff;
+  const missing = plan.subtasks.filter((s) => !r.done.includes(s));
+  const list = (jobs: Subtask[]) => jobs.map((s) => `- ${s.id}: ${s.title} (${s.files.join(', ')})`).join('\n');
+  return `You are checking the combined work of several agents. Each did one part without always seeing the others', and each part was reviewed alone. This folder holds all the parts together.
+
+<goal>
+${plan.goal}
+</goal>
+
+Parts in this folder:
+${list(r.done)}
+${missing.length ? `\nParts not finished, so not here (don't report them as missing):\n${list(missing)}\n` : ''}
+Checks run on the combined work:
+${r.checks || '(none)'}
+
+<notes>
+${r.notes || '(none)'}
+</notes>
+
+<diff>
+${diff}
+</diff>
+
+Find out whether the parts work together. For every place where one part uses another, open both files and compare what is called with what is really there: names, how it is exported and loaded, arguments, return values, errors, ids and class names, paths. Then follow the main things a user would do from start to end. Treat every assumption in the notes as unproven until you have seen the code. Do not edit files. If you run commands, use only ${READ_ONLY.join(', ')}. Any other command, also inside a pipe, is refused and ends your check.
+Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES". Say CHANGES only when something would not work, not for style. With CHANGES, make the second line "JOB: <id>", the one part to change so that it all works (one of: ${r.fixable.join(', ')}). Then short numbered points, each naming the file and line. The agent that fixes it may not have the other parts' files, so quote the exact names, arguments and return values it needs.`;
+}
+
+/** The verdict on the combined work, and the job to change. With no usable name it is the last one, which builds on the others. */
+export function parseTogether(review: string, fixable: string[]): { verdict: 'PASS' | 'CHANGES'; job: string } {
+  const named = review.match(/^[\s*_`#>]*JOB:[\s*_`]*(t\d+)/im)?.[1] ?? '';
+  return { verdict: parseVerdict(review), job: fixable.includes(named) ? named : fixable[fixable.length - 1] };
 }
 
 /** One fix round after a CHANGES verdict. */
-export function fixBrief(s: Subtask, worktree: string, review: string): string {
-  return `${taskBrief(s, worktree)}
+export function fixBrief(s: Subtask, worktree: string, plan: Plan, review: string): string {
+  return `${taskBrief(s, worktree, plan)}
 
 A reviewer asked for changes. Fix the points below, then update HANDOFF.md.
 

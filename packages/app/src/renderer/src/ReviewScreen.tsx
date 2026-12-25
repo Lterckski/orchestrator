@@ -5,7 +5,7 @@ import { nameOf, otherOf, teamOf } from './agents';
 import type { Desks } from './desks';
 import { early, finished, onNow, passed, plural, reviewOf, sayJob, waves, whyNot } from './jobs';
 import type { Page } from './pages';
-import { OutBanner, withoutVerdict } from './RunScreen';
+import { OutBanner, Together, withoutVerdict } from './RunScreen';
 import { PreviewButton } from './Preview';
 import { Prose, Segments } from './Ui';
 import { useJob } from './useJob';
@@ -53,6 +53,7 @@ export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked
   return (
     <>
       {!live && teamOf(plan.only).map((a) => <OutBanner key={a.id} owner={a.id} plan={plan} usage={usage} onGive={(ids, owner) => onAgain(ids, owner)} />)}
+      {!page.gate && <Together plan={plan} />}
       {page.notes.map((n, i) => (
         <p key={i} className="banner">
           {n}
