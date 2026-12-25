@@ -113,6 +113,38 @@ test('Review between waves: a change takes the merge question back until it is m
   await app.close();
 });
 
+test('merged work can still be changed: by a new job on top of it', async () => {
+  const s = setup(two);
+  const { app, page, chat } = await launch(s);
+  await page.getByRole('button', { name: /^Merge 2 into/ }).click(slow);
+  await page.getByRole('button', { name: 'Ask for a change' }).click();
+  // Both can be picked, here and on Run.
+  await chat.getByRole('button', { name: 'Question' }).click();
+  await chat.getByRole('button', { name: 'Change' }).click();
+  await expect(chat.getByLabel('Ask for a change')).toHaveAttribute('placeholder', /new job on top/);
+  await shot(page, 'change-merged-before');
+  writeFileSync(join(s.bins, 'claude.delay'), '3');
+  await page.getByTestId('review-t1').getByRole('button').click();
+  await chat.getByLabel('Ask for a change').fill('make the buttons round');
+  await page.keyboard.press('Enter');
+  await expect(chat.getByTestId('chat-you')).toContainText('Claude is making this change as a new job', slow);
+  await expect(page.getByTestId('review-t3')).toContainText('make the buttons round');
+  await shot(page, 'change-merged-working');
+  await expect(chat.getByTestId('chat-you')).toContainText('ready for you to look at', slow);
+  await page.getByRole('button', { name: /^Merge 1 into/ }).click(slow);
+  await expect(page.getByTestId('done')).toContainText('Merged 3 jobs');
+
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await chat.getByRole('button', { name: 'Change' }).click();
+  await chat.getByLabel('About').selectOption('two');
+  await chat.getByLabel('Ask for a change').fill('in French');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('job-t4')).toContainText('in French', slow);
+  await expect(page.getByRole('heading', { name: '1 ready to merge' })).toBeVisible(slow);
+  await shot(page, 'change-merged-ready');
+  await app.close();
+});
+
 test('a question nobody can answer goes back in the box, and so does one you stop', async () => {
   const s = setup(two);
   const { app, page, chat } = await launch(s);

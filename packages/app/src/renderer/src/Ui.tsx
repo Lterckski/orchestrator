@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 /** One choice out of a few, side by side. */
-export function Segments<T extends string>({ label, options, value, onPick, disabled }: { label: string; options: { value: T; label: string; off?: boolean }[]; value: T; onPick: (v: T) => void; disabled?: boolean }) {
+export function Segments<T extends string>({ label, options, value, onPick, disabled }: { label: string; options: { value: T; label: string }[]; value: T; onPick: (v: T) => void; disabled?: boolean }) {
   return (
     <span className="seg" role="group" aria-label={label}>
       {options.map((o) => (
-        <button key={o.value} aria-pressed={o.value === value} disabled={disabled || o.off} onClick={() => onPick(o.value)}>
+        <button key={o.value} aria-pressed={o.value === value} disabled={disabled} onClick={() => onPick(o.value)}>
           {o.label}
         </button>
       ))}

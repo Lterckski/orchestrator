@@ -198,8 +198,8 @@ export function App() {
   async function go(p: Page, ids?: string[], owner?: Owner, message?: string) {
     if (!p.repo || !p.plan?.run) return;
     dispatch({ type: 'start', key: p.key });
-    // Someone asking for one more fix keeps reading the review. Anything else is a run to watch.
-    const fix = ids?.length === 1 && p.plan.subtasks.find((s) => s.id === ids[0])?.status === 'reviewed';
+    // Someone asking for a change or one more fix stays where they are. Anything else is a run to watch.
+    const fix = message !== undefined || ids?.length === 1 && p.plan.subtasks.find((s) => s.id === ids[0])?.status === 'reviewed';
     if (!fix) dispatch({ type: 'set', key: p.key, to: { view: 'run' } });
     if (p.unsaved) {
       const kept = await api.keepTask(p.repo, p.plan.run);
@@ -438,7 +438,7 @@ export function App() {
                       onPlanAgain={() => planAgain(page)}
                     />
                   )}
-                  {page.view === 'done' && <DoneScreen repo={page.repo} plan={run} isTask={page.isTask} onNew={startNew} onPlanAgain={() => planAgain(page)} />}
+                  {page.view === 'done' && <DoneScreen repo={page.repo} plan={run} isTask={page.isTask} onNew={startNew} onChange={() => dispatch({ type: 'set', key: page.key, to: { view: 'review' } })} onPlanAgain={() => planAgain(page)} />}
                 </>
               )
             )}
