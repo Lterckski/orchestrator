@@ -55,6 +55,21 @@ test('Antigravity can write the plan', async () => {
   await app.close();
 });
 
+test('in a small window, Plan it works while the agent settings are open', async () => {
+  const s = setup(two);
+  claudeSays(s.bins, planJson(two));
+  const { app, page } = await open(s);
+  // Short enough that the open settings make the page scroll, so closing them moves the button.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 620));
+  await page.getByLabel('Your goal').fill('add two files');
+  await page.getByRole('button', { name: 'Agent settings' }).click();
+  await page.getByRole('group', { name: 'Who plans' }).getByRole('button', { name: 'Claude' }).click();
+  await page.getByRole('group', { name: 'Antigravity effort' }).scrollIntoViewIfNeeded();
+  await send(page, 'add two files');
+  await expect(page.getByRole('button', { name: 'Approve and start' })).toBeVisible();
+  await app.close();
+});
+
 test('the plan can be changed by asking, and jobs dragged to the other agent', async () => {
   const s = setup(two);
   claudeSays(s.bins, planJson(two));

@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readGoals } from '../src/projects.js';
 import { makePlan, planOrReply, moveJob, runDirOf, runAll, resumeHeld, mergeApproved, loadPlan, type EngineEvent } from '../src/orchestrate.js';
+import { jobFiles } from '../src/diff.js';
 import { readLedger } from '../src/ledger.js';
 import { setup, two } from './agents.js';
 import { fakeBin } from './fakes.js';
@@ -120,10 +121,9 @@ describe('orchestrate', () => {
     const plan = await runAll(repo, await makePlan(repo, 'g', opts), {
       ...opts,
       onEvent: (e) => events.push(e),
-      approveMergeBetweenWaves: async () => true,
     });
     const st = Object.fromEntries(plan.subtasks.map((s) => [s.id, s.status]));
-    expect(st).toEqual({ t1: 'merged', t2: 'held', t3: 'held', t4: 'reviewed' });
+    expect(st).toEqual({ t1: 'reviewed', t2: 'held', t3: 'held', t4: 'reviewed' });
     expect(events.some((e) => e.type === 'held' && e.agent === 'agy')).toBe(true);
     expect(readLedger(join(repo, 'orchestrator')).filter((e) => e.agent === 'agy' && e.kind === 'task').length).toBe(1);
   });
@@ -135,24 +135,22 @@ describe('orchestrate', () => {
       { id: 't4', title: 'four', owner: 'claude', files: ['t4.txt'], dependsOn: ['t1'], doneCheck: null },
     ]);
     writeFileSync(join(bins, 'agy.cap'), '');
-    const auto = { ...opts, approveMergeBetweenWaves: async () => true };
-    await runAll(repo, await makePlan(repo, 'g', opts), auto);
+    await runAll(repo, await makePlan(repo, 'g', opts), opts);
     rmSync(join(bins, 'agy.cap'));
-    const plan = await resumeHeld(repo, loadPlan(repo), auto);
+    const plan = await resumeHeld(repo, loadPlan(repo), opts);
     const st = Object.fromEntries(plan.subtasks.map((s) => [s.id, s.status]));
-    expect(st).toEqual({ t1: 'merged', t2: 'reviewed', t3: 'reviewed', t4: 'reviewed' });
+    expect(st).toEqual({ t1: 'reviewed', t2: 'reviewed', t3: 'reviewed', t4: 'reviewed' });
     expect(readFileSync(join(bins, 'claude.done'), 'utf8').trim().split('\n').sort()).toEqual(['t1', 't4']);
   });
 
   it('runs a failed job again on resume, so the jobs waiting on it can run too', async () => {
     const { repo, bins, opts } = setup([...two, { id: 't3', title: 'three', owner: 'claude', files: ['t3.txt'], dependsOn: ['t1', 't2'], doneCheck: null }]);
     writeFileSync(join(bins, 'agy.refused'), '');
-    const auto = { ...opts, approveMergeBetweenWaves: async () => true };
-    const first = await runAll(repo, await makePlan(repo, 'g', opts), auto);
-    expect(first.subtasks.map((s) => s.status)).toEqual(['merged', 'failed', 'held']);
+    const first = await runAll(repo, await makePlan(repo, 'g', opts), opts);
+    expect(first.subtasks.map((s) => s.status)).toEqual(['reviewed', 'failed', 'held']);
     rmSync(join(bins, 'agy.refused'));
-    const plan = await resumeHeld(repo, loadPlan(repo), auto);
-    expect(plan.subtasks.map((s) => s.status)).toEqual(['merged', 'merged', 'reviewed']);
+    const plan = await resumeHeld(repo, loadPlan(repo), opts);
+    expect(plan.subtasks.map((s) => s.status)).toEqual(['reviewed', 'reviewed', 'reviewed']);
     expect(plan.subtasks[1].note).not.toMatch(/refused/);
   });
 
@@ -166,11 +164,48 @@ describe('orchestrate', () => {
     expect(events.find((e) => e.type === 'agent-end' && e.kind === 'review')).not.toHaveProperty('verdict', 'CHANGES');
   });
 
-  it('stops between waves when the user says no to the merge', async () => {
-    const { repo, opts } = setup([two[0], { id: 't2', title: 'two', owner: 'agy', files: ['t2.txt'], dependsOn: ['t1'], doneCheck: null }]);
-    const plan = await runAll(repo, await makePlan(repo, 'g', opts), { ...opts, approveMergeBetweenWaves: async () => false });
-    expect(plan.subtasks.map((s) => s.status)).toEqual(['reviewed', 'held']);
+  it('starts a job on top of the reviewed work it needs, and merges nothing before the end', async () => {
+    const { repo, opts } = setup([
+      two[0],
+      { ...two[1], dependsOn: ['t1'], doneCheck: 'test -f t1.txt' },
+      { id: 't3', title: 'three', owner: 'claude', files: ['t3.txt'], dependsOn: ['t2'], doneCheck: 'test -f t1.txt && test -f t2.txt' },
+    ]);
+    const plan = await runAll(repo, await makePlan(repo, 'g', opts), opts);
+    expect(plan.subtasks.map((s) => [s.status, s.note])).toEqual([
+      ['reviewed', 'agy review: PASS; check: pass'],
+      ['reviewed', 'claude review: PASS; check: pass'],
+      ['reviewed', 'agy review: PASS; check: pass'],
+    ]);
+    expect(plan.together?.state).toBe('pass');
     expect(existsSync(join(repo, 't1.txt'))).toBe(false);
+    // Each job shows its own changes only, and its brief says what is there already.
+    for (const id of ['t1', 't2', 't3']) expect((await jobFiles(repo, plan, id)).files.map((f) => f.path)).toEqual([`${id}.txt`]);
+    const brief = readFileSync(join(runDirOf(repo, plan), 'tasks/t3.md'), 'utf8');
+    expect(brief).toContain('- t1: one (t1.txt). Done, its files are in this folder.');
+    // A job can't be merged without the ones below it, in whatever order they are named.
+    await expect(mergeApproved(repo, plan, ['t1', 't3'])).rejects.toThrow('“three” builds on “two”');
+    expect(plan.subtasks.every((s) => s.status === 'reviewed')).toBe(true);
+    await mergeApproved(repo, plan, ['t3', 't1', 't2']);
+    for (const id of ['t1', 't2', 't3']) expect((await jobFiles(repo, plan, id)).files.map((f) => f.path)).toEqual([`${id}.txt`]);
+  });
+
+  it('merges a job after the ones it builds on, also when the plan lists it first', async () => {
+    const { repo, opts } = setup([{ ...two[0], dependsOn: ['t2'] }, two[1]]);
+    const plan = await runAll(repo, await makePlan(repo, 'g', opts), opts);
+    await mergeApproved(repo, plan, ['t1', 't2']);
+    for (const id of ['t1', 't2']) expect((await jobFiles(repo, plan, id)).files.map((f) => f.path)).toEqual([`${id}.txt`]);
+  });
+
+  it('starts a job again from the work it needs after a usage limit', async () => {
+    const { repo, bins, opts } = setup([two[0], { ...two[1], dependsOn: ['t1'], doneCheck: 'test -f t1.txt' }]);
+    writeFileSync(join(bins, 'agy.cap'), '');
+    const plan = await runAll(repo, await makePlan(repo, 'g', opts), opts);
+    expect(plan.subtasks[1].status).toBe('held');
+    await mergeApproved(repo, plan, ['t1']);
+    rmSync(join(bins, 'agy.cap'));
+    await resumeHeld(repo, plan, opts);
+    expect(plan.subtasks[1]).toMatchObject({ status: 'reviewed', note: 'claude review: PASS; check: pass' });
+    expect((await jobFiles(repo, plan, 't2')).files.map((f) => f.path)).toEqual(['t2.txt']);
   });
 
   it('does exactly one fix round after CHANGES', async () => {

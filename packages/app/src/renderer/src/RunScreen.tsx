@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { Owner, Plan, Subtask } from '@orchestrator/engine';
-import type { Gate, Usage } from '../../preload/index';
+import type { Usage } from '../../preload/index';
 import { backAt, nameOf, otherOf, teamOf } from './agents';
 import { Columns, Wave as WaveRow } from './Columns';
-import { emptyDesks, type Desks } from './desks';
+import type { Desks } from './desks';
 import { finished, onNow, outOfUsage, plural, sayJob, timer, waves, whyNot } from './jobs';
 import { LiveJob, Office } from './Office';
 import type { AgentChoices } from './Home';
@@ -11,7 +11,7 @@ import type { Page } from './pages';
 import { RunChat } from './RunChat';
 import type { Tab } from './ReviewScreen';
 import { Prose, Segments } from './Ui';
-import { lineCounts, useJob } from './useJob';
+import { useJob } from './useJob';
 import { useElapsed } from './Working';
 
 export type BoardView = 'board' | 'office';
@@ -24,12 +24,11 @@ type Props = {
   agents: AgentChoices;
   onChange: (id: string, text: string) => Promise<string | void>;
   onGive: (ids: string[], owner: Owner) => void;
-  onGate: (yes: boolean) => void;
   /** Look at a job from close by while the run goes on. */
   onLook: (id: string, tab?: Tab) => void;
 };
 
-export function RunScreen({ page, plan, usage, view, setView, agents, onChange, onGive, onGate, onLook }: Props) {
+export function RunScreen({ page, plan, usage, view, setView, agents, onChange, onGive, onLook }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const done = plan.subtasks.filter(finished).length;
   const job = plan.subtasks.find((s) => s.id === open);
@@ -65,7 +64,7 @@ export function RunScreen({ page, plan, usage, view, setView, agents, onChange, 
       </div>
       <div className="run-body">
         <div className="split">
-          <div className={`scroll${page.gate ? ' has-gate' : ''}`}>
+          <div className="scroll">
             {view === 'office' ? (
               <Office desks={page.desks} plan={plan} usage={usage} onLook={onLook} />
             ) : (
@@ -74,7 +73,6 @@ export function RunScreen({ page, plan, usage, view, setView, agents, onChange, 
           </div>
           {job && view === 'board' && page.repo && <JobPanel key={job.id} repo={page.repo} plan={plan} s={job} desks={page.desks} usage={usage} onClose={() => setOpen(null)} />}
         </div>
-        {page.gate && page.repo && <GatePanel gate={page.gate} plan={plan} repo={page.repo} onGate={onGate} onLook={onLook} />}
       </div>
       {page.repo && <RunChat id={page.key} repo={page.repo} plan={plan} desks={page.desks} agents={agents} job={job} onJob={setOpen} first="question" onChange={onChange} />}
     </>
@@ -147,9 +145,9 @@ export function OutBanner({ owner, plan, usage, onGive }: { owner: Owner; plan: 
 
 function Wave({ n, jobs, page, plan, usage, open, setOpen }: { n: number; jobs: Subtask[]; page: Page; plan: Plan; usage: Usage | null; open: string | null; setOpen: (id: string | null) => void }) {
   const all = (...st: Subtask['status'][]) => jobs.every((s) => st.includes(s.status));
-  const state = all('merged') ? 'Merged' : all('planned') && n > 1 ? `Starts when wave ${n - 1} is merged` : all('reviewed', 'merged') ? 'Reviewed' : jobs.some((s) => s.status === 'working' || s.status === 'planned') ? 'Running' : 'On hold';
+  const state = all('merged') ? 'Merged' : all('planned') && n > 1 ? `Starts by itself after wave ${n - 1}` : all('reviewed', 'merged') ? 'Reviewed' : jobs.some((s) => s.status === 'working' || s.status === 'planned') ? 'Running' : 'On hold';
   return (
-    <WaveRow n={n} state={all('merged') ? 'done' : all('planned') && n > 1 ? 'later' : 'next'} note={state}>
+    <WaveRow n={n} state={all('reviewed', 'merged') ? 'done' : all('planned') && n > 1 ? 'later' : 'next'} note={state}>
       {all('merged') ? (
         <p className="merged-wave">
           <span className="pass" aria-hidden>
@@ -214,55 +212,3 @@ function JobPanel({ repo, plan, s, desks, usage, onClose }: { repo: string; plan
 }
 
 export const withoutVerdict = (review: string) => review.replace(/^[\s*_`#>]*VERDICT:.*\n?/i, '').trim();
-
-/** The question between waves. It names the jobs and lets you look at their changes first. */
-function GatePanel({ gate, plan, repo, onGate, onLook }: { gate: Gate; plan: Plan; repo: string; onGate: (yes: boolean) => void; onLook: (id: string) => void }) {
-  const rows = waves(plan.subtasks);
-  const jobs = plan.subtasks.filter((s) => gate.ids.includes(s.id));
-  const n = rows.findIndex((w) => w.length === jobs.length && w.every((s) => gate.ids.includes(s.id))) + 1;
-  const next = n || Math.max(...jobs.map((s) => rows.findIndex((w) => w.includes(s)) + 1));
-  return (
-    <section className="gate" role="dialog" aria-label="Merge before the next wave">
-      <h2>{n ? `Wave ${n} is reviewed. Merge it so wave ${n + 1} can start?` : `Merge ${plural(jobs.length, 'job')} so wave ${next + 1} can start?`}</h2>
-      {jobs.map((s) => (
-        <GateRow key={s.id} s={s} plan={plan} repo={repo} onLook={() => onLook(s.id)} />
-      ))}
-      <div className="actions">
-        <span className="faint grow">
-          Merges into {plan.base} on this Mac. Stopping keeps the work on its own {jobs.length === 1 ? 'branch' : 'branches'}.
-        </span>
-        <button onClick={() => onGate(false)}>Stop here</button>
-        <button className="primary" onClick={() => onGate(true)}>
-          Merge and continue
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function GateRow({ s, plan, repo, onLook }: { s: Subtask; plan: Plan; repo: string; onLook: () => void }) {
-  const [counts, setCounts] = useState<{ add: number; del: number } | null>(null);
-  useEffect(() => {
-    let live = true;
-    window.orchestrator.readJob(repo, plan.run ?? '', s.id).then((w) => live && setCounts(lineCounts(w.files)));
-    return () => {
-      live = false;
-    };
-  }, [repo, plan.run, s.id]);
-  const say = sayJob(s, plan, emptyDesks(), null);
-  return (
-    <div className="gate-row">
-      <span className={say.tone} aria-hidden>
-        {say.icon}
-      </span>
-      <span className="grow">
-        {s.title}
-        {say.tone !== 'pass' && <span className={`${say.tone} block`}>{say.text}</span>}
-      </span>
-      <span className="num faint">{counts && `+${counts.add} −${counts.del}`}</span>
-      <button className="quiet small" onClick={onLook}>
-        View changes
-      </button>
-    </div>
-  );
-}

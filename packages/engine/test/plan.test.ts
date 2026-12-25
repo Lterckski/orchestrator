@@ -63,11 +63,15 @@ describe('validatePlan', () => {
 });
 
 describe('nextWave', () => {
-  it('returns planned subtasks whose dependencies are all merged', () => {
+  it('returns planned subtasks whose dependencies are all finished', () => {
     const plan = validatePlan(raw, { base: 'main', baseSha: 'abc' }).plan as Plan;
     expect(nextWave(plan).map((s) => s.id)).toEqual(['t1', 't2']);
-    plan.subtasks[0].status = 'merged';
+    plan.subtasks[0].status = 'working';
     plan.subtasks[1].status = 'reviewed';
+    expect(nextWave(plan)).toEqual([]);
+    plan.subtasks[0].status = 'reviewed';
+    expect(nextWave(plan).map((s) => s.id)).toEqual(['t3']);
+    plan.subtasks[0].status = 'merged';
     expect(nextWave(plan).map((s) => s.id)).toEqual(['t3']);
   });
 });

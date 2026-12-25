@@ -46,12 +46,11 @@ export function RunChat({ id, repo, plan, desks, agents, job, onJob, first, onCh
     return () => ((open = false), off());
   }, [id, repo, run]);
 
-  const canChange = (s?: Subtask) => !!s && s.status !== 'merged';
-  const change = mode === 'change' && (onJob ? plan.subtasks.some(canChange) : canChange(job));
+  const change = mode === 'change';
   // A question can start with /btw, whatever is picked.
   const aside = /^\/btw\b\s*/i;
   const asks = !change || aside.test(text.trim());
-  const ready = !!text.trim().replace(aside, '') && (asks ? !chat.asking : canChange(job));
+  const ready = !!text.trim().replace(aside, '') && (asks ? !chat.asking : !!job);
 
   async function send() {
     const message = text.trim();
@@ -87,32 +86,30 @@ export function RunChat({ id, repo, plan, desks, agents, job, onJob, first, onCh
       <div className="row">
         <Segments
           label="What to send"
-          value={change ? 'change' : 'question'}
+          value={mode}
           onPick={setMode}
           options={[
             { value: 'question', label: 'Question' },
-            { value: 'change', label: 'Change', off: onJob ? !plan.subtasks.some(canChange) : !canChange(job) },
+            { value: 'change', label: 'Change' },
           ]}
         />
         {onJob && (
-          <select aria-label="About" value={job && (!change || canChange(job)) ? job.id : ''} onChange={(e) => onJob(e.target.value || null)}>
+          <select aria-label="About" value={job?.id ?? ''} onChange={(e) => onJob(e.target.value || null)}>
             <option value="" disabled={change}>
               {change ? 'Pick a job' : 'The whole run'}
             </option>
-            {plan.subtasks
-              .filter((s) => !change || canChange(s))
-              .map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title}
-                </option>
-              ))}
+            {plan.subtasks.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title}
+              </option>
+            ))}
           </select>
         )}
         <textarea
           aria-label={change ? 'Ask for a change' : 'Ask a question'}
           rows={1}
           value={text}
-          placeholder={change ? 'What should change in this job?' : 'Ask anything. The jobs keep going.'}
+          placeholder={change ? (job?.status === 'merged' ? 'What should change? It becomes a new job on top of the merged work.' : 'What should change in this job?') : 'Ask anything. The jobs keep going.'}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && (e.preventDefault(), send())}
         />
@@ -126,10 +123,17 @@ export function RunChat({ id, repo, plan, desks, agents, job, onJob, first, onCh
 
 /** What became of a change the user asked for. */
 function sayChange(t: RunTurn, plan: Plan, desks: Desks): string {
-  const s = plan.subtasks.find((x) => x.id === t.job);
+  // A change to merged work is made by a job that comes after it.
+  const jobs = plan.subtasks.filter((x) => x.id === t.job || x.after === t.job).reverse();
+  const s = jobs.find((x) => x.asks?.some((a) => a.text === t.text));
   const ask = [...(s?.asks ?? [])].reverse().find((a) => a.text === t.text);
   if (!s || !ask) return 'Not made';
   const who = nameOf(s.owner);
+  if (s.id !== t.job) {
+    if (s.status === 'merged') return 'Made and merged';
+    if (ask.done && s.status === 'reviewed') return 'Made as a new job, ready for you to look at';
+    if (s.status === 'working' && !ask.done && ask === s.asks![0]) return `${who} is making this change as a new job`;
+  }
   if (ask.done) return s.status === 'working' ? 'Made, now in review' : 'Made';
   if (s.fixing || onNow(desks, s.id)?.kind === 'fix') return `${who} is making this change`;
   if (s.status === 'planned') return `${who} gets it when the job starts`;

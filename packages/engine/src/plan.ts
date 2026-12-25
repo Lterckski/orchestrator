@@ -2,9 +2,14 @@ export type Owner = 'claude' | 'agy';
 export const AGENT_NAMES: Record<Owner, string> = { claude: 'Claude', agy: 'Antigravity' };
 export type Status = 'planned' | 'working' | 'reviewed' | 'held' | 'failed' | 'merged';
 
+/** What sort of work a job is, for the record of who does what well. */
+export const JOB_KINDS = ['screen', 'logic', 'tests', 'docs', 'refactor', 'setup'] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+
 export interface Subtask {
   id: string;
   title: string;
+  kind?: JobKind;
   owner: Owner;
   files: string[];
   dependsOn: string[];
@@ -20,8 +25,10 @@ export interface Subtask {
   asks?: { text: string; done?: boolean }[];
   /** The last fixes: what the check of all jobs together found, fixed on top of all of them. Cadre adds this job by itself. */
   last?: boolean;
-  /** The commit the last fixes started from: all the jobs combined. Other jobs start from the plan's base. */
+  /** The commit this job started from, when that holds work that isn't merged yet: the jobs it builds on. Other jobs start from the plan's base. */
   from?: string;
+  /** The merged job this one changes further, because the user asked for it in the chat. */
+  after?: string;
   /** Another fix or review of work that was already reviewed. If it is cut off, the job goes back to reviewed and to this owner. */
   fixing?: Owner;
 }
@@ -58,6 +65,9 @@ const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x)
 /** Changes the user asked for that no agent has worked on yet. */
 export const newAsks = (s: Pick<Subtask, 'asks'>) => (s.asks ?? []).filter((a) => !a.done);
 
+/** An id no job of the plan has yet. */
+export const newId = (subtasks: Subtask[]) => `t${Math.max(...subtasks.map((s) => Number(s.id.slice(1)))) + 1}`;
+
 /** Check a plan the planner returned. Errors are plain sentences for the user. With `only`, that agent owns every job, whatever the planner said. */
 export function validatePlan(raw: unknown, at: { base: string; baseSha: string; only?: Owner }): { plan?: Plan; errors: string[] } {
   const errors: string[] = [];
@@ -78,9 +88,10 @@ export function validatePlan(raw: unknown, at: { base: string; baseSha: string; 
     if (typeof s.title !== 'string' || !s.title.trim()) errors.push(`${id}: missing title`);
     if (!isStrList(s.files) || s.files.length === 0) errors.push(`${id}: list the files it may change`);
     const deps = isStrList(s.dependsOn) ? s.dependsOn : [];
+    const kind = JOB_KINDS.find((k) => k === s.kind);
     const check = typeof s.doneCheck === 'string' && s.doneCheck.trim() ? s.doneCheck.trim() : null;
     subtasks.push({
-      id, title: String(s.title ?? ''), owner: owner as Owner,
+      id, title: String(s.title ?? ''), ...(kind && { kind }), owner: owner as Owner,
       files: isStrList(s.files) ? s.files : [], dependsOn: deps, doneCheck: check,
       ...(isStrList(s.good) && s.good.length && { good: s.good.slice(0, 8) }), status: 'planned',
     });
@@ -95,7 +106,7 @@ export function validatePlan(raw: unknown, at: { base: string; baseSha: string; 
 }
 
 /** Whether one job waits for another, directly or through others. */
-function waitsFor(subtasks: Subtask[], from: string, to: string, seen = new Set<string>()): boolean {
+export function waitsFor(subtasks: Subtask[], from: string, to: string, seen = new Set<string>()): boolean {
   if (seen.has(from)) return false;
   seen.add(from);
   const s = subtasks.find((x) => x.id === from);
@@ -126,7 +137,7 @@ export function clashes(subtasks: Subtask[]): string[] {
   return errors;
 }
 
-/** Jobs grouped by when they can start: the first wave waits for nothing, the next one for merges from the waves before it. */
+/** Jobs grouped by when they can start: the first wave waits for nothing, the next one for reviewed work from the waves before it. */
 export function waves<T extends Pick<Subtask, 'id' | 'dependsOn'>>(subtasks: T[]): T[][] {
   const out: T[][] = [];
   const placed = new Set<string>();
@@ -155,10 +166,10 @@ export function runStatus(plan: Plan): RunStatus {
 /** Where a job's own changes start. */
 export const startOf = (plan: Plan, s: Subtask) => s.from ?? plan.base;
 
-/** Subtasks that can start now: planned, with every dependency merged. One more round on finished work waits for nothing. */
+/** Subtasks that can start now: planned, with every dependency reviewed or merged. One more round on finished work waits for nothing. */
 export function nextWave(plan: Plan): Subtask[] {
-  const merged = new Set(plan.subtasks.filter((s) => s.status === 'merged').map((s) => s.id));
-  return plan.subtasks.filter((s) => s.status === 'planned' && (!!s.fixing || s.dependsOn.every((d) => merged.has(d))));
+  const finished = new Set(plan.subtasks.filter((s) => s.status === 'reviewed' || s.status === 'merged').map((s) => s.id));
+  return plan.subtasks.filter((s) => s.status === 'planned' && (!!s.fixing || s.dependsOn.every((d) => finished.has(d))));
 }
 
 const cell = (t: string) => t.replace(/\|/g, '\\|');

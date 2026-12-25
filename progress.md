@@ -94,3 +94,17 @@
 
 ## 2026-12-25 (wide windows)
 - On a big monitor every goal page is one centred column, at most 1360px wide (`--side` in styles.css). The goal is on the left with the stages beside it, both lined up with the jobs below; in a smaller window the stages go under the goal. "Nothing runs until you approve" and "Add a job" stand next to their headings. Checked at 920, 1900 and 2200px wide with fake agents.
+
+## 2026-12-25 (faster runs)
+- Measured on a real calculator run: 14:18 of agent work, 11:15 of it Antigravity, and about three quarters of Antigravity's output was thinking. The two waits for a merge yes cost another 1:44.
+- Antigravity builds with `--effort medium` when the user picked no model or effort. Its reviews keep its own default, because one found a real layout bug. The calculator's logic job, run again on the Mac with the same brief: 329 s without a setting, 197 s at medium (same checks pass), 103 s at low (three edge cases wrong). One run each.
+- Later jobs start by themselves on top of the reviewed work they need (`from`). The merge question between waves is gone: the only merge yes is in Review, at the end. A job can only be merged together with the jobs it builds on, and ticking one there ticks those too. A job whose review still asks for changes after its fix round no longer stops the jobs after it; the final check sees the whole.
+- Every finished job adds a line to `~/.orchestrator/jobs.jsonl`: kind (from the plan), agent, times, review results, lines added. No goal, project or file names. Nothing reads it yet: it is for choosing agents by results later.
+
+## 2026-12-25 (final check)
+- The first real run with the browser step showed two gaps: text typed at the page was put in without key presses, so a calculator never saw it, and the checker noticed the empty display and passed it. Typing is now one key press per character, and a step that visibly did nothing can't be passed.
+
+## 2026-12-25 (changes after merging)
+- Question and Change can always both be picked. A change to a merged job becomes a new job on top of the merged work (`after`), with the same agent, files and check. It is reviewed, checked with the rest and merged with a yes, like any other job. Another change to the same job goes into that new job until it is merged. "Ask for a change" on Done opens the jobs.
+- Before, Change was switched off once a job was merged, and nothing said why.
+- Tested with fake agents only: 215 engine tests, 86 app tests.

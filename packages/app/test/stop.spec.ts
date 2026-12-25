@@ -72,11 +72,12 @@ test('stopping a run keeps finished work and puts the rest on hold, to resume la
   await app.close();
 });
 
-test('stopping at the merge question between waves merges nothing', async () => {
+test('stopping before a later wave merges nothing', async () => {
   const s = setup([two[0], { ...two[1], dependsOn: ['t1'] }]);
+  writeFileSync(join(s.bins, 'claude.delay'), '20');
   const { app, page } = await launch(s);
   await page.getByRole('button', { name: 'Approve and start' }).click();
-  await expect(page.getByRole('dialog', { name: 'Merge before the next wave' })).toBeVisible();
+  await expect.poll(() => readdirSync(s.bins)).toContain('started.t1');
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await page.getByRole('button', { name: 'Stop the run' }).click();
   await page.getByTestId('review-t2').getByRole('button').click();

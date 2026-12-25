@@ -2,12 +2,11 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage, AgentCheck, AgentSettings, Owner, ImportedProject, ChatTurn, RunTurn, PlanOrReply, GoalNote, JobEdit, FileDiff, RunStatus } from '@orchestrator/engine';
 
 export type { FileDiff, JobEdit };
-/** A goal in the sidebar. 'asking' is a run that waits for a yes between waves. */
-export type SideGoal = GoalNote & { status?: RunStatus | 'asking' };
-export type Gate = { id: number; ids: string[] };
+/** A goal in the sidebar. */
+export type SideGoal = GoalNote & { status?: RunStatus };
 /** A run as main holds it. `key` names it in every event. */
 /** `unsaved`: no task folder yet, because its plan isn't approved. */
-export type OpenedRun = { key: string; repo: string; unsaved?: boolean; plan: Plan; live: boolean; gate: Gate | null };
+export type OpenedRun = { key: string; repo: string; unsaved?: boolean; plan: Plan; live: boolean };
 export type JobWork = { files: FileDiff[]; tree: string[]; review: string; before: string; handoff: string };
 /** A run's chat: what was said, the question that waits for an answer, and the last message that couldn't be sent. */
 export type RunChatState = { turns: RunTurn[]; asking: { text: string; job?: string; since: number } | null; failed: { text: string; job?: string; error: string } | null };
@@ -64,7 +63,6 @@ const api = {
   dictate: (): Promise<boolean> => ipcRenderer.invoke('dictate'),
   dictationSettings: (): Promise<void> => ipcRenderer.invoke('dictation:settings'),
   agyModels: (): Promise<ModelGroup[]> => ipcRenderer.invoke('agents:agy-models'),
-  answerGate: (id: number, yes: boolean): Promise<void> => ipcRenderer.invoke('gate:answer', id, yes),
   merge: (dir: string, run: string, ids: string[]): Promise<Result<Plan>> => ipcRenderer.invoke('merge', dir, run, ids),
   readJob: (dir: string, run: string, id: string): Promise<JobWork> => ipcRenderer.invoke('job:read', dir, run, id),
   /** The text of a file the job left as it was, or null when there is nothing to show. */
@@ -89,7 +87,6 @@ const api = {
   onEnd: (cb: (v: { key: string; plan: Plan }) => void) => on('run:end', cb),
   onChat: (cb: (v: { key: string; chat: RunChatState }) => void) => on('chat:update', cb),
   /** Null when the question was taken back, because the user asked for a change first. */
-  onGate: (cb: (v: { key: string; gate: Gate | null }) => void) => on('gate:between', cb),
 };
 
 export type Api = typeof api;

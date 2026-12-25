@@ -84,6 +84,11 @@ const nameOf = (s: TryStep) => ('click' in s ? `after clicking ${s.click}` : 'pr
 /** Do one step with real mouse and key events, so a covered button or a missing key handler shows. */
 async function act(wc: Electron.WebContents, send: (method: string, params?: object) => Promise<unknown>, s: TryStep): Promise<void> {
   if ('press' in s) return press(send, s.press);
+  // Typing at the page itself: no click, which would press whatever is in the middle of it.
+  if ('type' in s && /^(body|html|document)$/i.test(s.into.trim())) {
+    await wc.executeJavaScript('document.activeElement?.blur()');
+    return typeKeys(send, s.type);
+  }
   const at = (await wc.executeJavaScript(`(() => {
     const el = document.querySelector(${JSON.stringify('click' in s ? s.click : s.into)});
     if (!el) return null;
@@ -93,7 +98,12 @@ async function act(wc: Electron.WebContents, send: (method: string, params?: obj
   })()`)) as { x: number; y: number } | null;
   if (!at) throw new Error(`nothing visible matches ${'click' in s ? s.click : s.into}`);
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
-  if ('type' in s) await send('Input.insertText', { text: s.type });
+  if ('type' in s) await typeKeys(send, s.type);
+}
+
+/** One key press per character, because a page that listens for keys never notices text that is just put in. */
+async function typeKeys(send: (method: string, params?: object) => Promise<unknown>, text: string): Promise<void> {
+  for (const c of text.replace(/\r\n?/g, '\n')) await press(send, c === '\n' ? 'Enter' : c);
 }
 
 const KEYS: Record<string, { code: number; text?: string }> = {

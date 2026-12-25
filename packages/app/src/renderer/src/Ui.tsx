@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 /** One choice out of a few, side by side. */
-export function Segments<T extends string>({ label, options, value, onPick, disabled }: { label: string; options: { value: T; label: string; off?: boolean }[]; value: T; onPick: (v: T) => void; disabled?: boolean }) {
+export function Segments<T extends string>({ label, options, value, onPick, disabled }: { label: string; options: { value: T; label: string }[]; value: T; onPick: (v: T) => void; disabled?: boolean }) {
   return (
     <span className="seg" role="group" aria-label={label}>
       {options.map((o) => (
-        <button key={o.value} aria-pressed={o.value === value} disabled={disabled || o.off} onClick={() => onPick(o.value)}>
+        <button key={o.value} aria-pressed={o.value === value} disabled={disabled} onClick={() => onPick(o.value)}>
           {o.label}
         </button>
       ))}
@@ -60,9 +60,10 @@ export function Popover({
     if (!open) return;
     const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', away);
+    // On click, not on mouse down: closing can move the page, and then the button under the mouse would miss its click.
+    document.addEventListener('click', away, true);
     document.addEventListener('keydown', esc);
-    return () => (document.removeEventListener('mousedown', away), document.removeEventListener('keydown', esc));
+    return () => (document.removeEventListener('click', away, true), document.removeEventListener('keydown', esc));
   }, [open]);
   return (
     <div className={`popover${className ? ' ' + className : ''}`} ref={ref}>

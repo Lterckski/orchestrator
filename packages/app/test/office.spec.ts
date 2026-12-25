@@ -100,23 +100,16 @@ test('a done agent has a button to see its jobs and open their changes, even bef
   await app.close();
 });
 
-test('a done agent also lists the reviews it did and its jobs that are merged already', async () => {
-  const s = setup([two[0], { ...two[1], dependsOn: ['t1'] }]);
-  writeFileSync(join(s.bins, 'agy.delay'), '5');
+test('a done agent also lists the reviews it did', async () => {
+  const s = setup([two[0], { ...two[1], dependsOn: ['t1'] }, { ...two[0], id: 't3', title: 'three', files: ['t3.txt'], dependsOn: ['t2'] }]);
+  writeFileSync(join(s.bins, 'claude.delay'), '4');
   const { app, page } = await run(s);
-  const gate = page.getByRole('dialog', { name: 'Merge before the next wave' });
-  await expect(gate).toBeVisible({ timeout: 20_000 });
+  // Nobody has to say yes in between: the last job starts by itself, and what is done can be looked at meanwhile.
+  await expect(page.getByTestId('desk-agy').getByRole('button', { name: 'View its work' })).toBeVisible({ timeout: 25_000 });
   await page.getByTestId('desk-agy').getByRole('button', { name: 'View its work' }).click();
   await expect(page.getByTestId('did-agy')).toContainText('Review: one');
-  await page.getByTestId('did-agy').getByRole('button', { name: 'Read review' }).click();
+  await page.getByTestId('did-agy').getByRole('button', { name: 'Read review' }).first().click();
   await expect(page.getByTestId('job-detail').getByRole('button', { name: 'Review' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Back to the run' }).click();
-  await gate.getByRole('button', { name: 'Merge and continue' }).click();
-  await expect(page.getByTestId('desk-agy')).toHaveAttribute('data-mood', 'working');
-  await page.getByTestId('desk-claude').getByRole('button', { name: 'View its work' }).click();
-  await expect(page.getByTestId('did-claude')).toContainText('Merged');
-  await page.getByTestId('did-claude').getByRole('button', { name: 'View changes' }).click();
-  await expect(page.getByTestId('review-t1')).toContainText('Merged');
-  await expect(page.getByTestId('job-detail').locator('.line.add')).toHaveText('+claude');
+  await expect(page.getByRole('heading', { name: '3 ready to merge' })).toBeVisible({ timeout: 25_000 });
   await app.close();
 });

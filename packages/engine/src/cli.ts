@@ -57,12 +57,10 @@ export function report(repo: string, plan: Plan): string {
   ].join('\n');
 }
 
-function runOptions(io: Io, plan: Plan, opts: EngineOptions): EngineOptions {
+function runOptions(io: Io, opts: EngineOptions): EngineOptions {
   return {
     ...opts,
     onEvent: (e) => e.type !== 'progress' && e.type !== 'together' && io.print(describe(e)), // live steps are for a UI
-    approveMergeBetweenWaves: async (ids) =>
-      yes(await io.ask(`Later jobs need ${ids.join(', ')} first. Merge ${ids.length > 1 ? 'them' : 'it'} into ${plan.base} now? (y/n) `)),
   };
 }
 
@@ -100,7 +98,7 @@ export async function main(argv: string[], io: Io, opts: EngineOptions = {}, cwd
         return 0;
       }
       io.print(`Resuming ${held.join(', ')}...`);
-      return await finish(io, cwd, await resumeHeld(cwd, plan, runOptions(io, plan, opts)));
+      return await finish(io, cwd, await resumeHeld(cwd, plan, runOptions(io, opts)));
     }
     const only = cmd === 'start' && rest[0] === '--only' ? (rest.splice(0, 2)[1] ?? '') : undefined;
     if (cmd !== 'start' || !rest.join(' ').trim() || (only !== undefined && only !== 'claude' && only !== 'agy')) {
@@ -117,7 +115,7 @@ export async function main(argv: string[], io: Io, opts: EngineOptions = {}, cwd
       io.print('Nothing was started. The plan is saved in orchestrator/plan.md.');
       return 0;
     }
-    return await finish(io, cwd, await runAll(cwd, plan, runOptions(io, plan, opts)));
+    return await finish(io, cwd, await runAll(cwd, plan, runOptions(io, opts)));
   } catch (e) {
     io.print(`Stopped: ${(e as Error).message}`);
     return 1;

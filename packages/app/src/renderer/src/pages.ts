@@ -1,5 +1,5 @@
 import type { ChatTurn, EngineEvent, Owner, Plan } from '@orchestrator/engine';
-import type { Gate, OpenedRun, RepoInfo } from '../../preload/index';
+import type { OpenedRun, RepoInfo } from '../../preload/index';
 import { deskReducer, emptyDesks, type Desks } from './desks';
 
 /** What is in the start screen: a goal that isn't a run yet. */
@@ -29,7 +29,6 @@ export interface Page {
   planner: Owner;
   plan: Plan | null;
   desks: Desks;
-  gate: Gate | null;
   notes: string[];
   /** When planning or the current run started. */
   since: number;
@@ -47,7 +46,6 @@ export const newPage = (p: Pick<Page, 'key' | 'repo' | 'base' | 'unsaved' | 'isT
   view: 'plan',
   plan: null,
   desks: emptyDesks(),
-  gate: null,
   notes: [],
   since: Date.now(),
   stopping: false,
@@ -61,7 +59,6 @@ export function pageFrom(r: OpenedRun, isTask: boolean): Page {
     ...newPage({ key: r.key, repo: r.repo, base: r.plan.base, isTask, goal: r.plan.goal, planner: r.plan.only ?? 'claude' }),
     unsaved: r.unsaved,
     plan: r.plan,
-    gate: r.gate,
     view,
     stage: r.live ? 'running' : view === 'plan' ? 'plan' : 'finished',
   };
@@ -89,12 +86,12 @@ export function pagesReducer(pages: Pages, a: PagesAction): Pages {
     case 'set':
       return to(a.to);
     case 'start':
-      return to({ stage: 'running', stopping: false, error: '', notes: [], gate: null, since: Date.now(), desks: emptyDesks() });
+      return to({ stage: 'running', stopping: false, error: '', notes: [], since: Date.now(), desks: emptyDesks() });
     case 'end': {
       const plan = a.plan ?? p.plan;
       const fresh = plan ? viewOf(plan) === 'plan' : true;
       // Someone reading the review stays where they are; someone watching the run is taken to its result.
-      return to({ plan, error: a.error ?? '', gate: null, stopping: false, stage: fresh ? 'plan' : 'finished', view: fresh ? 'plan' : p.view === 'run' ? 'review' : p.view });
+      return to({ plan, error: a.error ?? '', stopping: false, stage: fresh ? 'plan' : 'finished', view: fresh ? 'plan' : p.view === 'run' ? 'review' : p.view });
     }
     case 'event':
       return to({ desks: deskReducer(p.desks, a.event), ...(a.event.type === 'message' && { notes: [...p.notes, a.event.text] }) });

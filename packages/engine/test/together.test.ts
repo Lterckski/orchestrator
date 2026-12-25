@@ -32,14 +32,6 @@ describe('the last fixes', () => {
     expect(branches(s)).not.toContain('orch/');
   });
 
-  it('can fix a job that was merged between waves', async () => {
-    const s = setup([two[0], { ...two[1], dependsOn: ['t1'] }]);
-    writeFileSync(join(s.bins, 'together-once'), found);
-    const plan = await start(s, { approveMergeBetweenWaves: async () => true });
-    expect(plan.subtasks.map((x) => x.status)).toEqual(['merged', 'reviewed', 'reviewed']);
-    expect(plan.subtasks[2].owner).toBe('claude');
-  });
-
   it('makes one round only, and leaves what is still wrong to the user', async () => {
     const s = setup(two);
     writeFileSync(join(s.bins, 'together'), found);
@@ -131,9 +123,16 @@ describe('all jobs together', () => {
     expect(plan.subtasks[1].note).toMatch(/CHANGES/);
   });
 
-  it('includes jobs merged between waves', async () => {
+  it('includes jobs the user merged before', async () => {
     const s = setup([two[0], { ...two[1], dependsOn: ['t1'] }]);
-    expect((await start(s, { approveMergeBetweenWaves: async () => true })).together).toMatchObject({ state: 'pass', ids: ['t1', 't2'] });
+    writeFileSync(join(s.bins, 'agy.cap'), '');
+    const plan = await start(s);
+    await mergeApproved(s.repo, plan, ['t1']);
+    rmSync(join(s.bins, 'agy.cap'));
+    writeFileSync(join(s.bins, 'together-once'), found);
+    await rerunJobs(s.repo, plan, { ids: ['t2'] }, s.opts);
+    expect(plan.together).toMatchObject({ state: 'pass', ids: ['t1', 't2', 't3'] });
+    expect(plan.subtasks.map((x) => x.status)).toEqual(['merged', 'reviewed', 'reviewed']);
   });
 
   it('is done by Antigravity when Claude is out', async () => {
