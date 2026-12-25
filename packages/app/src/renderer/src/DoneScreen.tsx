@@ -5,7 +5,7 @@ import { Together } from './RunScreen';
 import { PreviewButton } from './Preview';
 import { lineCounts } from './useJob';
 
-export function DoneScreen({ repo, plan, isTask, onNew, onPlanAgain }: { repo: string; plan: Plan; isTask: boolean; onNew: () => void; onPlanAgain: () => void }) {
+export function DoneScreen({ repo, plan, isTask, onNew, onChange, onPlanAgain }: { repo: string; plan: Plan; isTask: boolean; onNew: () => void; onChange: () => void; onPlanAgain: () => void }) {
   const api = window.orchestrator;
   const jobs = plan.subtasks.filter((s) => s.status === 'merged');
   const [sum, setSum] = useState('');
@@ -61,6 +61,9 @@ export function DoneScreen({ repo, plan, isTask, onNew, onPlanAgain }: { repo: s
         <div className="actions">
           <button className="primary" onClick={onNew}>
             New goal
+          </button>
+          <button onClick={onChange} title="Opens the jobs, where you can ask for a change to any of them">
+            Ask for a change
           </button>
           <PreviewButton repo={repo} run={run} ids={[]} base={plan.base} isTask={isTask} />
           <button onClick={() => api.showFolder(repo)}>Show in Finder</button>

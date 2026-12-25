@@ -4,7 +4,7 @@ import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
 import { runShell } from './proc.js';
 import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf, tracksStateDir, worktreeOf } from './git.js';
-import { AGENT_NAMES, newAsks, nextWave, renderPlanMd, runStatus, startOf, validatePlan, waves, type Owner, type Plan, type RunStatus, type Subtask, type Together } from './plan.js';
+import { AGENT_NAMES, newAsks, newId, nextWave, renderPlanMd, runStatus, startOf, validatePlan, waves, type Owner, type Plan, type RunStatus, type Subtask, type Together } from './plan.js';
 import { REFUSED_BEFORE, extractJson, fixBrief, lastBrief, parseTogether, parseVerdict, planPrompt, reviewPrompt, taskBrief, togetherPrompt, type ChatTurn } from './prompts.js';
 import { TRY_FILE, describeLooks, parseTryIt, type LookAt, type TryIt } from './look.js';
 import { whatToOpen } from './preview.js';
@@ -213,16 +213,37 @@ function dropNewAsks(s: Subtask): boolean {
 
 /**
  * The user asks for a change to a job while the run is going. The run picks it up by itself: before the job starts, or as
- * one more round when the agent on it is done. A finished run takes it through rerunJobs.
+ * one more round when the agent on it is done. A finished run takes it through rerunJobs. Merged work gets a new job on
+ * top of it. Returns the job that makes the change.
  */
-export function askChange(repo: string, plan: Plan, id: string, text: string): Plan {
-  const job = plan.subtasks.find((s) => s.id === id);
-  if (!job) throw new Error(`No job ${id} in this run.`);
-  if (job.status === 'merged') throw new Error('This job is merged already, so it can no longer be changed here. Plan a new goal for it.');
+export function askChange(repo: string, plan: Plan, id: string, text: string): Subtask {
+  const asked = plan.subtasks.find((s) => s.id === id);
+  if (!asked) throw new Error(`No job ${id} in this run.`);
   if (!text.trim()) throw new Error('Say what should change.');
+  const job = asked.status === 'merged' ? (plan.subtasks.find((s) => s.after === id && s.status !== 'merged') ?? followUp(plan, asked, text.trim())) : asked;
   (job.asks ??= []).push({ text: text.trim() });
   savePlan(repo, plan);
-  return plan;
+  return job;
+}
+
+/** Add a job that changes merged work further. It waits for unfinished jobs that change the same files, so the two can be merged. */
+function followUp(plan: Plan, on: Subtask, text: string): Subtask {
+  const busy = plan.subtasks.filter((s) => ['planned', 'working', 'reviewed'].includes(s.status) && !s.last && s.files.some((f) => on.files.includes(f)));
+  const [line] = text.split('\n');
+  const s: Subtask = {
+    id: newId(plan.subtasks),
+    title: line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line,
+    ...(on.kind && { kind: on.kind }),
+    owner: on.owner,
+    files: on.files,
+    dependsOn: [on.id, ...busy.map((b) => b.id)],
+    doneCheck: on.doneCheck,
+    ...(on.good && { good: on.good }),
+    after: on.id,
+    status: 'planned',
+  };
+  plan.subtasks.push(s);
+  return s;
 }
 
 /** Put a job back to the start: its half-done work and old reviews go. */
@@ -442,7 +463,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     const owner = capped[by] && !plan.only ? (by === 'claude' ? 'agy' : 'claude') : by;
     if (capped[owner]) return;
     const s: Subtask = {
-      id: `t${Math.max(...plan.subtasks.map((x) => Number(x.id.slice(1)))) + 1}`,
+      id: newId(plan.subtasks),
       title: 'Fix what the final check found',
       owner,
       files: [...new Set(done.flatMap((x) => x.files))],
@@ -576,6 +597,11 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
       .finally(() => going.delete(s.id));
   /** Finished jobs the user asked a change for since: they get one more round. */
   const wanted = () => plan.subtasks.filter((s) => s.status === 'reviewed' && newAsks(s).length);
+  /** Something the user asked for since can start now. */
+  const due = () => wanted().length > 0 || nextWave(plan).some((s) => !going.has(s.id));
+  const holdRest = () => {
+    for (const s of plan.subtasks) if (s.status === 'planned') setStatus(s, 'held', opts.signal?.aborted ? 'stopped before it started' : 'waiting on an earlier subtask');
+  };
   const goOn = async () => {
     while (!opts.signal?.aborted) {
       for (const s of wanted()) {
@@ -592,11 +618,12 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     }
     await Promise.all(going.values());
     // Anything still planned can't start (its dependency failed or was held).
-    for (const s of plan.subtasks) if (s.status === 'planned') setStatus(s, 'held', opts.signal?.aborted ? 'stopped before it started' : 'waiting on an earlier subtask');
+    holdRest();
     await checkTogether();
   };
   do await goOn();
-  while (wanted().length && !opts.signal?.aborted); // asked for during the check of all jobs together
+  while (due() && !opts.signal?.aborted); // asked for during the check of all jobs together
+  holdRest();
   for (const s of wanted()) if (dropNewAsks(s)) emit({ type: 'message', text: `The change you asked for on “${s.title}” was not made, because the run was stopped.` });
   plan.tookMs = (plan.tookMs ?? 0) + Date.now() - started;
   savePlan(repo, plan);
@@ -611,14 +638,15 @@ export async function resumeHeld(dir: string, plan: Plan, opts: EngineOptions = 
 /**
  * Run some jobs of a finished run again, with the other agent if `owner` says so. A job that was reviewed gets one more
  * fix round on top of its work; any other job starts from scratch. Merged jobs are left alone. With a message, the jobs
- * are changed as it says.
+ * are changed as it says, and merged ones by a new job on top.
  */
 export async function rerunJobs(dir: string, plan: Plan, which: { ids: string[]; owner?: Owner; message?: string }, opts: EngineOptions = {}): Promise<Plan> {
   const { repo } = await preflight(dir);
   if (which.owner) checkOwner(plan, which.owner);
-  if (which.message !== undefined) for (const id of which.ids) askChange(repo, plan, id, which.message);
+  const { message } = which;
+  const ids = message === undefined ? which.ids : which.ids.map((id) => askChange(repo, plan, id, message).id);
   for (const s of plan.subtasks) {
-    if (!which.ids.includes(s.id) || s.status === 'merged') continue;
+    if (!ids.includes(s.id) || s.status === 'merged') continue;
     if (s.status === 'reviewed') {
       s.fixing = s.owner;
       s.status = 'planned';

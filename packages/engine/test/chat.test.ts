@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { askChange, makePlan, openRun, rerunJobs, runAll, runDirOf, savePlan, type EngineEvent } from '../src/orchestrate.js';
+import { askChange, makePlan, mergeApproved, openRun, rerunJobs, runAll, runDirOf, savePlan, type EngineEvent } from '../src/orchestrate.js';
 import { askAbout, readChat } from '../src/chat.js';
 import { worktreeOf } from '../src/git.js';
 import { setup, two } from './agents.js';
@@ -80,13 +80,64 @@ describe('asking for a change', () => {
     expect((await openRun(repo, plan.run!)).subtasks[0].asks).toEqual([]);
   }, 20_000);
 
-  it('refuses a merged job, an unknown one and an empty message', async () => {
+  it('makes a new job on top of merged work, reviewed and merged like any other', async () => {
+    const { repo, opts } = setup(two);
+    const plan = await runAll(repo, await makePlan(repo, 'g', opts), opts);
+    await mergeApproved(repo, plan, ['t1', 't2']);
+    const events: EngineEvent[] = [];
+    await rerunJobs(repo, plan, { ids: ['t1'], message: 'make it blue\nand round' }, { ...opts, onEvent: (e) => events.push(e) });
+    expect(plan.subtasks[0]).toMatchObject({ status: 'merged' });
+    expect(plan.subtasks[0].asks).toBeUndefined();
+    expect(plan.subtasks[2]).toMatchObject({
+      id: 't3', after: 't1', title: 'make it blue', owner: 'claude', files: ['t1.txt'], status: 'reviewed', asks: [{ text: 'make it blue\nand round', done: true }],
+    });
+    expect(starts(events, 't3')).toEqual(['task', 'review']);
+    expect(plan.together).toMatchObject({ state: 'pass', ids: ['t1', 't2', 't3'] });
+    expect(existsSync(join(worktreeOf(repo, `${plan.run}/t3`), 't1.txt'))).toBe(true); // it has the merged work
+
+    // Another change to the same job, before the first one is merged, goes on top of that one.
+    await rerunJobs(repo, plan, { ids: ['t1'], message: 'darker' }, opts);
+    expect(plan.subtasks).toHaveLength(3);
+    expect(plan.subtasks[2]).toMatchObject({ status: 'reviewed', asks: [{ done: true }, { text: 'darker', done: true }] });
+    await mergeApproved(repo, plan, ['t3']);
+    expect(plan.subtasks[2].status).toBe('merged');
+    expect(askChange(repo, plan, 't1', 'and now green').id).toBe('t4');
+  }, 20_000);
+
+  it('starts on merged work while the run goes on, also when it is checking the whole', async () => {
+    const { repo, opts } = setup([two[0], two[1], { ...two[1], id: 't3', files: ['t3.txt'], dependsOn: ['t2'] }]);
+    const plan = await runAll(repo, await makePlan(repo, 'g', opts), opts);
+    await mergeApproved(repo, plan, ['t1', 't2']);
+    const asks = [['agent-start', 't1', 'blue'], ['together', 't2', 'late']];
+    await rerunJobs(repo, plan, { ids: ['t3'], message: 'more' }, {
+      ...opts,
+      onEvent: (e) => e.type === asks[0]?.[0] && askChange(repo, plan, asks[0][1], asks.shift()![2]),
+    });
+    expect(plan.subtasks.map((s) => [s.id, s.after, s.status])).toEqual([
+      ['t1', undefined, 'merged'],
+      ['t2', undefined, 'merged'],
+      ['t3', undefined, 'reviewed'],
+      ['t4', 't1', 'reviewed'],
+      ['t5', 't2', 'reviewed'],
+    ]);
+    expect(plan.together).toMatchObject({ state: 'pass', ids: ['t1', 't2', 't3', 't4', 't5'] });
+  }, 30_000);
+
+  it('waits for unfinished jobs that change the same files', async () => {
+    const { repo, opts } = setup([two[0], { ...two[1], files: ['t2.txt', 't1.txt'], dependsOn: ['t1'] }]);
+    const plan = await makePlan(repo, 'g', opts);
+    plan.subtasks[0].status = 'merged';
+    plan.subtasks[1].status = 'working';
+    expect(askChange(repo, plan, 't1', 'x').dependsOn).toEqual(['t1', 't2']);
+  });
+
+  it('refuses an unknown job and an empty message', async () => {
     const { repo, opts } = setup(two);
     const plan = await makePlan(repo, 'g', opts);
     plan.subtasks[0].status = 'merged';
-    expect(() => askChange(repo, plan, 't1', 'x')).toThrow(/merged already/);
     expect(() => askChange(repo, plan, 't9', 'x')).toThrow(/No job t9/);
-    expect(() => askChange(repo, plan, 't2', '  ')).toThrow(/Say what/);
+    expect(() => askChange(repo, plan, 't1', '  ')).toThrow(/Say what/);
+    expect(plan.subtasks).toHaveLength(2);
   });
 });
 

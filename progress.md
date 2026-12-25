@@ -103,3 +103,8 @@
 
 ## 2026-12-25 (final check)
 - The first real run with the browser step showed two gaps: text typed at the page was put in without key presses, so a calculator never saw it, and the checker noticed the empty display and passed it. Typing is now one key press per character, and a step that visibly did nothing can't be passed.
+
+## 2026-12-25 (changes after merging)
+- Question and Change can always both be picked. A change to a merged job becomes a new job on top of the merged work (`after`), with the same agent, files and check. It is reviewed, checked with the rest and merged with a yes, like any other job. Another change to the same job goes into that new job until it is merged. "Ask for a change" on Done opens the jobs.
+- Before, Change was switched off once a job was merged, and nothing said why.
+- Tested with fake agents only: 215 engine tests, 86 app tests.
