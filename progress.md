@@ -63,3 +63,7 @@
 
 ## 2026-12-25 (usage shown as used)
 - The sidebar meters, the usage popup and the plan's low-usage warning say "% used" instead of "% left". The bars fill up as usage grows. The amber (80% used) and red (all used) points are the same as before.
+
+## 2026-12-25 (clearer plan screen)
+- Plan and Run board: each wave is a numbered step on a line, with its jobs in one block. On the plan, a diamond between waves says where the person checks and merges. An agent without a job in a wave shows "No job in this wave" instead of a blank space.
+- Approve and start and Discard sit in the bar at the bottom, beside "Ask for a change to the plan", so they stay in view while the plan scrolls. 72 app tests with fake agents.
