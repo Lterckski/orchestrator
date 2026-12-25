@@ -14,6 +14,7 @@ export * from './progress.js';
 export { main as runCli, report } from './cli.js';
 export * from './usage.js';
 export * from './tasks.js';
+export * from './folder.js';
 export * from './setup.js';
 export * from './imports.js';
 export { runShell } from './proc.js';
