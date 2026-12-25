@@ -50,3 +50,6 @@
 
 ## 2026-12-25
 - Fixed: Antigravity could stop with no plan in a new task folder, because it checked which tools are installed (`ls -la && which node python3 || true`) and `which` and `true` weren't allowed. They are now, the planning prompt lists the allowed commands, and a refused command gives a plain message instead of agy's advice to skip permissions.
+
+## 2026-12-25 (usage shown as used)
+- The sidebar meters, the usage popup and the plan's low-usage warning say "% used" instead of "% left". The bars fill up as usage grows. The amber (80% used) and red (all used) points are the same as before.
