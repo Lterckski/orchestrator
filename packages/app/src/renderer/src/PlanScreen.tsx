@@ -50,7 +50,7 @@ export function PlanScreen({ plan, usage, act }: { plan: Plan; usage: Usage | nu
 
   return (
     <>
-      <div className="screen-head">
+      <div className="screen-head beside">
         <h2>
           {plural(plan.subtasks.length, 'job')}
           {rows.length > 1 && ` in ${rows.length} waves`}
