@@ -33,3 +33,6 @@
 - Plan: jobs in waves with a column per agent; edit, add, remove, give to the other agent, or discard. Run: progress, plain status words, a panel with a job's live steps, a banner with the refill time when an agent is out, and a question between waves that names the jobs. Review: each job's changes per file (files outside the plan are marked), its review and handoff, and Ask for the fix, Try again or Give to the other agent. Done: totals and the push command to copy.
 - Engine: `waves`, `runStatus`, `rerunJobs`, `handOver`, `jobDiff`, `editJob`, `addJob`, `removeJob`, `discardPlan`, `pushCommand`. 155 engine tests, 55 app tests with fake agents. Not yet tried with the real `claude` and `agy`.
 - Left out of this round: clean-up beyond Discard, saved chats, light theme.
+
+## 2026-12-25 (pixel agents)
+- Office view: the plain figures are now a red panda (Claude) and a floating octopus (Antigravity), each in its own room, picked by the person from three mockups. They type, check work with a magnifying glass, fix with a wrench, toss a ball while waiting, nap on hold, and get confetti once when done. Drawn on a 192x72 canvas at 8 frames a second (`critters.ts`, `Scene.tsx`); one still frame with reduced motion. 59 app tests with fake agents.
