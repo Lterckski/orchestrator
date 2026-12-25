@@ -121,6 +121,7 @@ export async function planOrReply(
       : await runClaude({ ...run, bin: opts.claudeBin, settings: opts.agents?.claude });
   const name = AGENT_NAMES[by];
   if (r.outcome === 'stopped') throw new Error('Planning was stopped.');
+  if (r.outcome === 'failed' && r.denied && !r.response.trim()) throw new Error(`Planning failed: ${name} tried a command it may not run, so it stopped. Try again.`);
   if (r.outcome !== 'done') throw new Error(r.outcome === 'cap' ? `${name} has hit its usage limit, so it cannot plan right now.` : `Planning failed: ${r.response || r.rawErr.trim() || 'no answer'}`);
   const raw = extractJson(r.response) as { reply?: unknown };
   if (raw && typeof raw.reply === 'string' && raw.reply.trim()) return { reply: raw.reply.trim(), by };

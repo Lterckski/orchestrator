@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { planPrompt, extractJson, taskBrief, reviewPrompt, fixBrief, parseVerdict } from '../src/prompts.js';
+import { READ_ONLY } from '../src/types.js';
 import type { Subtask } from '../src/plan.js';
 
 const s: Subtask = { id: 't1', title: 'add page', owner: 'agy', files: ['a.ts', 'b.ts'], dependsOn: [], doneCheck: 'npm test', status: 'planned' };
@@ -23,6 +24,12 @@ describe('prompts', () => {
     expect(p).toContain('Claude: Hi! What should I build?');
     expect(p).toContain('"title": "add page"');
     expect(p).toMatch(/Change the current plan/);
+  });
+
+  it('tells the planner which commands it may run, since any other ends its run with no answer', () => {
+    const p = planPrompt('add a settings page');
+    expect(p).toContain(READ_ONLY.join(', '));
+    expect(p).toMatch(/Any other command, also inside a pipe, is refused/);
   });
 
   it('extracts the JSON from a fenced block, or the whole reply', () => {
