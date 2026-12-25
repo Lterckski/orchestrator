@@ -70,7 +70,7 @@ export function runProcess(
 }
 
 /** Run a shell command line the way the user's system does (sh on Mac/Linux, cmd on Windows). */
-export function runShell(command: string, opts: { cwd: string; timeoutMs?: number; signal?: AbortSignal }): Promise<ProcResult> {
+export function runShell(command: string, opts: Parameters<typeof runProcess>[2]): Promise<ProcResult> {
   return process.platform === 'win32'
     ? runProcess(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command], opts)
     : runProcess('sh', ['-c', command], opts);

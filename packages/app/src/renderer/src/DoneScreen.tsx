@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Plan } from '@orchestrator/engine';
 import { minutes, plural } from './jobs';
+import { PreviewButton } from './Preview';
 import { lineCounts } from './useJob';
 
 export function DoneScreen({ repo, plan, isTask, onNew, onPlanAgain }: { repo: string; plan: Plan; isTask: boolean; onNew: () => void; onPlanAgain: () => void }) {
@@ -59,6 +60,7 @@ export function DoneScreen({ repo, plan, isTask, onNew, onPlanAgain }: { repo: s
           <button className="primary" onClick={onNew}>
             New goal
           </button>
+          <PreviewButton repo={repo} run={run} ids={[]} base={plan.base} isTask={isTask} />
           <button onClick={() => api.showFolder(repo)}>Show in Finder</button>
           <button onClick={() => api.openTerminal(repo)}>Open in Terminal</button>
           <button className="quiet" onClick={onPlanAgain} title="Opens the start screen with this goal filled in">
