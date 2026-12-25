@@ -33,3 +33,7 @@
 - Plan: jobs in waves with a column per agent; edit, add, remove, give to the other agent, or discard. Run: progress, plain status words, a panel with a job's live steps, a banner with the refill time when an agent is out, and a question between waves that names the jobs. Review: each job's changes per file (files outside the plan are marked), its review and handoff, and Ask for the fix, Try again or Give to the other agent. Done: totals and the push command to copy.
 - Engine: `waves`, `runStatus`, `rerunJobs`, `handOver`, `jobDiff`, `editJob`, `addJob`, `removeJob`, `discardPlan`, `pushCommand`. 155 engine tests, 55 app tests with fake agents. Not yet tried with the real `claude` and `agy`.
 - Left out of this round: clean-up beyond Discard, saved chats, light theme.
+
+## 2026-12-25 (open issues)
+- #21: chatting without a project folder makes no task folder. The chat and the plan live in `~/.orchestrator/drafts/`; approving the plan makes `~/Orchestrator/tasks/<goal>` and moves the plan there. A discarded plan's draft is deleted, and drafts of chats without a plan are cleared at the next start once they are a day old.
+- #19: the fake agents read the task id without a pipe and fail when there is none, instead of writing a file named `.txt`.
