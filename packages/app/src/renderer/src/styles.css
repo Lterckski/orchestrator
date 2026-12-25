@@ -405,6 +405,8 @@ p.working { display: inline-flex; align-items: center; gap: 10px; font-size: 13p
 
 /* Office view: each running job's own steps, below its agent's card. */
 .seat, .seat-jobs { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* Both seats share the office's rows, so the cards are one height and the jobs start on one line. */
+.seat { display: grid; grid-template: subgrid / minmax(0, 1fr); grid-row: span 2; }
 .live-job { padding: 16px 20px; border-radius: var(--r-lg); background: var(--desk); box-shadow: 0 0 0 1px var(--rule); animation: enter 240ms var(--ease) both; }
 .live-job h3 { font-size: 13px; font-weight: 600; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .live-job ol { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 9px; }

@@ -61,3 +61,19 @@ test('under each card, the job shows its steps, its current action and its time 
   await expect(page.getByRole('heading', { name: /ready to merge/ })).toBeVisible({ timeout: 20_000 });
   await app.close();
 });
+
+test('the cards and the jobs under them line up when one job title is longer', async () => {
+  const s = setup([
+    { ...two[0], title: 'Build the page' },
+    { ...two[1], title: 'Write calculation logic in calc.js (exported pure functions for input, operators, decimal, clear, backspace, equals, divide-by-zero) with node:test unit tests' },
+  ]);
+  writeFileSync(join(s.bins, 'steps'), '4');
+  const { app, page } = await run(s);
+  await expect(page.getByTestId('live-claude').getByRole('listitem')).toHaveCount(3);
+  await expect(page.getByTestId('live-agy').getByRole('listitem')).toHaveCount(3);
+  const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+  const [claude, agy] = [await box('desk-claude'), await box('desk-agy')];
+  expect(claude.height).toBeCloseTo(agy.height, 0);
+  expect((await box('live-claude')).y).toBeCloseTo((await box('live-agy')).y, 0);
+  await app.close();
+});
