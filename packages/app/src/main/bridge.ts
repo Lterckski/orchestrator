@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from '
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { registerPreview } from './preview';
 import { planOrReply, openRun, runDirOf, savedStatus, moveJob, editJob, addJob, removeJob, discardPlan, handOver, jobDiff, pushCommand, type ChatTurn, type JobEdit, runAll, rerunJobs, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, keepTask, clearDrafts, draftsRoot, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, type Plan, type EngineEvent, type AgentSettings, type GoalNote, type Owner } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -74,6 +75,8 @@ export function registerEngine(): void {
     if (!p) throw new Error('No plan for this project. Make a plan first.');
     return p;
   };
+
+  registerPreview((dir, run) => ({ repo: key(dir), plan: planFor(dir, run) }));
 
   /** A plan that may still be changed: approving it locks it, also in the moment before its first job starts. */
   const openPlan = (dir: string, run: unknown) => {

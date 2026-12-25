@@ -54,6 +54,21 @@ export function addWorktree(repo: string, id: string, base: string): Promise<str
   });
 }
 
+/** A throwaway worktree without a branch: `base` with these orch/ branches merged into it. Replaces the last one of this name. */
+export async function addCopy(repo: string, name: string, base: string, ids: string[]): Promise<string> {
+  await discardWorktree(repo, name);
+  const wt = worktreeOf(repo, name);
+  await inTurn(repo, () => gitOk(repo, 'worktree', 'add', '-q', '--detach', wt, base));
+  for (const id of ids) await merge(wt, id, `Preview ${id}`);
+  return wt;
+}
+
+/** The files git knows in a folder, or only those that changed since a commit. */
+export async function filesIn(dir: string, since?: string): Promise<string[]> {
+  const out = await (since ? gitOk(dir, 'diff', '--name-only', '-z', '--diff-filter=d', since, 'HEAD') : gitOk(dir, 'ls-files', '-z'));
+  return out.split('\0').filter(Boolean);
+}
+
 /** Whether the repo itself has files where the orchestrator keeps its own. */
 export async function tracksStateDir(repo: string): Promise<boolean> {
   return (await gitOk(repo, 'ls-files', '--', 'orchestrator')) !== '';

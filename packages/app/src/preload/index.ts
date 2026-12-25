@@ -60,6 +60,15 @@ const api = {
   readJob: (dir: string, run: string, id: string): Promise<JobWork> => ipcRenderer.invoke('job:read', dir, run, id),
   /** The Terminal line that pushes the merged work, or null when there is nowhere to push to. */
   pushCommand: (dir: string, run: string): Promise<Result<string | null>> => ipcRenderer.invoke('push:command', dir, run),
+  /** Show what these reviewed jobs made, on top of the project. Null when it was closed or not wanted. */
+  openPreview: (dir: string, run: string, ids: string[]): Promise<Result<{ pages: string[] } | null>> => ipcRenderer.invoke('preview:open', dir, run, ids),
+  placePreview: (at: { x: number; y: number; width: number; height: number }): Promise<void> => ipcRenderer.invoke('preview:place', at),
+  previewPage: (page: string): Promise<void> => ipcRenderer.invoke('preview:page', page),
+  previewBack: (): Promise<void> => ipcRenderer.invoke('preview:back'),
+  reloadPreview: (): Promise<void> => ipcRenderer.invoke('preview:reload'),
+  /** The page the preview went to by itself: a link, or Back. */
+  onPreviewPage: (cb: (page: string) => void) => on('preview:at', cb),
+  closePreview: (): Promise<void> => ipcRenderer.invoke('preview:close'),
   readLedger: (repo: string): Promise<LedgerEntry[]> => ipcRenderer.invoke('ledger:read', repo),
   checkAgents: (): Promise<AgentCheck[]> => ipcRenderer.invoke('agents:check'),
   readUsage: (repo: string | null): Promise<Usage> => ipcRenderer.invoke('usage:read', repo),
