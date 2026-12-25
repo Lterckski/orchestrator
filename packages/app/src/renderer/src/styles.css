@@ -348,59 +348,20 @@ p.working { display: inline-flex; align-items: center; gap: 10px; font-size: 13p
 .scroll.done .cmd { margin-top: 8px; }
 .scroll.done .actions { padding-top: 24px; }
 
-/* Office view: two pixel workstations. Motion is CSS on transform/opacity only, stepped to read as pixel art. */
+/* Office view: each agent at its pixel desk, drawn on a small canvas (critters.ts) and scaled up. */
 .office { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.station { margin: 0; background: var(--desk); border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--rule); padding: 20px 20px 16px; display: flex; flex-direction: column; gap: 12px; }
-.station svg { width: 100%; max-width: 384px; align-self: center; image-rendering: pixelated; }
-.station svg g, .station svg rect { transform-box: fill-box; }
-.station figcaption { overflow-wrap: anywhere; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; font-size: 13px; }
+.station { margin: 0; background: var(--desk); border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--rule); overflow: hidden; }
+.station canvas { display: block; width: 100%; aspect-ratio: 192 / 72; image-rendering: pixelated; }
+.station figcaption { padding: 14px 20px 16px; overflow-wrap: anywhere; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; font-size: 13px; }
 .station .who { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .station .mood { color: var(--text); }
 .station .jobs { font-size: 12px; font-variant-numeric: tabular-nums; }
 .station.claude, .seat.claude { --me: var(--claude); }
 .station.agy, .seat.agy { --me: var(--agy); }
-.px-shadow { fill: rgba(0, 0, 0, 0.35); }
-.px-chair { fill: #2a2f37; }
-.px-skin { fill: #cfd3da; }
-.px-eye { fill: var(--ink); }
-.px-body { fill: var(--me); }
-.px-legs { fill: #3a404a; }
-.px-desk { fill: #5a4a3c; }
-.px-desk-leg { fill: #43372d; }
-.px-keys { fill: #8a9099; }
-.px-stand, .px-bezel { fill: #2a2f37; }
-.px-screen { fill: var(--well); }
-.px-lens { fill: none; stroke: var(--text); stroke-width: 0.6; }
-.px-mug { fill: var(--changes); }
-.station .code rect { fill: var(--me); opacity: 0.8; }
-.station .tick rect { fill: var(--pass); }
-.zz rect { fill: var(--text-3); }
-
-/* Screen contents crossfade when the mood changes. */
-.code, .lens, .tick, .mug, .zz { opacity: 0; transition: opacity 150ms var(--ease); }
-.station[data-mood='working'] .code, .station[data-mood='fixing'] .code { opacity: 1; animation: scroll-code 1.6s steps(4) infinite; }
-.station[data-mood='working'] .hands, .station[data-mood='fixing'] .hands { animation: type 320ms steps(1) infinite; }
-.station[data-mood='fixing'] .station .code rect { fill: var(--changes); }
-.station[data-mood='fixing'] .hands { animation-duration: 200ms; }
-.station[data-mood='reviewing'] .code { opacity: 0.35; }
-.station[data-mood='reviewing'] .lens { opacity: 1; animation: scan 2.4s steps(6) infinite alternate; }
-.station[data-mood='held'] .px-screen { opacity: 0.4; }
-.station[data-mood='held'] .mug { opacity: 1; }
-.station[data-mood='held'] .zz { opacity: 1; animation: doze 2s steps(4) infinite; }
-.station[data-mood='done'] .tick { opacity: 1; }
 .station[data-mood='held'] .mood { color: var(--changes); }
 .station[data-mood='done'] .mood { color: var(--pass); }
 
-@keyframes scroll-code { to { transform: translateY(-4px); } }
-@keyframes type { 50% { transform: translateY(-1px); } }
-@keyframes scan { to { transform: translateX(5px); } }
-@keyframes doze { from { transform: translateY(1px); opacity: 0.2; } 50% { opacity: 1; } to { transform: translateY(-3px); opacity: 0; } }
-
-@media (prefers-reduced-motion: reduce) {
-  .station .code, .station .hands, .station .lens, .station .zz { animation: none !important; }
-}
-
-.office.one { grid-template-columns: 1fr; }
+.office.one { grid-template-columns: 1fr; max-width: 800px; }
 .station { border-radius: var(--r-lg); }
 
 /* Office view: each running job's own steps, below its agent's card. */
