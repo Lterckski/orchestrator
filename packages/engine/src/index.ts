@@ -2,6 +2,7 @@ export * from './orchestrate.js';
 export * from './plan.js';
 export * from './edit.js';
 export * from './diff.js';
+export * from './preview.js';
 export * from './prompts.js';
 export * from './agy.js';
 export * from './claude.js';
