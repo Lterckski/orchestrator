@@ -117,6 +117,20 @@ test('a job held by a usage limit can be given to the other agent while the run 
   await app.close();
 });
 
+test('the plan shows its waves as steps, says where you decide, and keeps the buttons beside the message box', async () => {
+  const s = setup([two[0], { ...two[1], dependsOn: ['t1'] }]);
+  const { app, page } = await launch(s, false);
+  await expect(page.getByRole('region', { name: 'Wave 1' })).toContainText('1 job');
+  await expect(page.getByRole('region', { name: 'Wave 1' }).getByTestId('lane-agy')).toContainText('No job in this wave');
+  await expect(page.locator('.checkpoint')).toHaveText(['You check wave 1 and merge it, then wave 2 starts', 'You review the result and choose what to merge']);
+  // At the smallest window too: on one line with the message box, inside the window.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(920, 700));
+  const ask = (await page.getByLabel('Ask for a change to the plan').boundingBox())!;
+  const approve = (await page.getByRole('button', { name: 'Approve and start' }).boundingBox())!;
+  expect(Math.abs(approve.y + approve.height / 2 - ask.y - ask.height / 2)).toBeLessThan(4);
+  await app.close();
+});
+
 test('the question between waves names the jobs and lets you look first', async () => {
   const s = setup([two[0], { ...two[1], dependsOn: ['t1'] }]);
   const { app, page } = await launch(s);

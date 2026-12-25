@@ -8,7 +8,7 @@ export type Gate = { id: number; ids: string[] };
 /** A run as main holds it. `key` names it in every event. */
 /** `unsaved`: no task folder yet, because its plan isn't approved. */
 export type OpenedRun = { key: string; repo: string; unsaved?: boolean; plan: Plan; live: boolean; gate: Gate | null };
-export type JobWork = { files: FileDiff[]; review: string; before: string; handoff: string };
+export type JobWork = { files: FileDiff[]; tree: string[]; review: string; before: string; handoff: string };
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export type Usage = { agy: QuotaBucket[]; claude: ClaudeUsage | null; claudeQuota: QuotaBucket[] };
 export type SidebarData = {
@@ -32,7 +32,8 @@ const api = {
   listSidebar: (): Promise<SidebarData> => ipcRenderer.invoke('sidebar:list'),
   importable: (): Promise<{ claude: ImportedProject[]; agy: ImportedProject[] }> => ipcRenderer.invoke('projects:imports'),
   pinProject: (path: string, pinned: boolean): Promise<void> => ipcRenderer.invoke('project:pin', path, pinned),
-  checkRepo: (dir: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('repo:check', dir),
+  /** Null when the folder isn't a git repo yet and the user said no to setting it up. */
+  checkRepo: (dir: string): Promise<Result<RepoInfo | null>> => ipcRenderer.invoke('repo:check', dir),
   openRun: (dir: string, run: string): Promise<Result<OpenedRun>> => ipcRenderer.invoke('run:open', dir, run),
   newTask: (goal: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('task:new', goal),
   /** Give an approved plan without a project its own task folder. The run has a new key and folder after this. */
@@ -58,6 +59,8 @@ const api = {
   answerGate: (id: number, yes: boolean): Promise<void> => ipcRenderer.invoke('gate:answer', id, yes),
   merge: (dir: string, run: string, ids: string[]): Promise<Result<Plan>> => ipcRenderer.invoke('merge', dir, run, ids),
   readJob: (dir: string, run: string, id: string): Promise<JobWork> => ipcRenderer.invoke('job:read', dir, run, id),
+  /** The text of a file the job left as it was, or null when there is nothing to show. */
+  readJobFile: (dir: string, run: string, id: string, path: string): Promise<string | null> => ipcRenderer.invoke('job:file', dir, run, id, path),
   /** The Terminal line that pushes the merged work, or null when there is nowhere to push to. */
   pushCommand: (dir: string, run: string): Promise<Result<string | null>> => ipcRenderer.invoke('push:command', dir, run),
   /** Show what these reviewed jobs made, on top of the project. Null when it was closed or not wanted. */

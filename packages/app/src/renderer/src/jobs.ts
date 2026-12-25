@@ -85,7 +85,7 @@ export function whyNot(s: Subtask, plan: Plan, usage: Usage | null): string {
   if (s.note?.startsWith('waiting')) return `This job never started, because a job it builds on isn't merged: ${s.dependsOn.map((d) => plan.subtasks.find((x) => x.id === d)?.title ?? d).join(', ')}.`;
   if (s.status === 'held') return s.note?.includes('before it started') ? 'This job never started, because the run was stopped.' : 'The run was stopped before this job finished. Starting it again begins from scratch.';
   if (s.status === 'planned') return "This job hasn't started yet.";
-  return `${who} is on it. The changes show here when the job is built.`;
+  return `${who} is on it. Review shows its changes as it makes them.`;
 }
 
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
