@@ -1,5 +1,5 @@
 import type { Owner, Plan, Subtask } from './plan.js';
-import { MAX_JOBS, clashes, waves } from './plan.js';
+import { MAX_JOBS, clashes, newId, waves } from './plan.js';
 import { savePlan } from './orchestrate.js';
 
 /** What the user can write on a job by hand. */
@@ -35,7 +35,7 @@ export function editJob(repo: string, plan: Plan, id: string, edit: JobEdit): Pl
 /** Add a job to a wave (1 is the first). It waits for every job of the wave before it. */
 export function addJob(repo: string, plan: Plan, wave: number, job: JobEdit & { owner: Owner }): Plan {
   if (plan.subtasks.length >= MAX_JOBS) throw new Error(`A plan can hold ${MAX_JOBS} jobs.`);
-  const id = `t${Math.max(...plan.subtasks.map((s) => Number(s.id.slice(1)))) + 1}`;
+  const id = newId(plan.subtasks);
   const dependsOn = (waves(plan.subtasks)[wave - 2] ?? []).map((s) => s.id);
   return change(repo, plan, [...plan.subtasks, { id, ...clean(job), owner: plan.only ?? job.owner, dependsOn, status: 'planned' }]);
 }

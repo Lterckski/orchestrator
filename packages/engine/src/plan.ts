@@ -22,6 +22,8 @@ export interface Subtask {
   last?: boolean;
   /** The commit the last fixes started from: all the jobs combined. Other jobs start from the plan's base. */
   from?: string;
+  /** The merged job this one changes further, because the user asked for it in the chat. */
+  after?: string;
   /** Another fix or review of work that was already reviewed. If it is cut off, the job goes back to reviewed and to this owner. */
   fixing?: Owner;
 }
@@ -57,6 +59,9 @@ const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x)
 
 /** Changes the user asked for that no agent has worked on yet. */
 export const newAsks = (s: Pick<Subtask, 'asks'>) => (s.asks ?? []).filter((a) => !a.done);
+
+/** An id no job of the plan has yet. */
+export const newId = (subtasks: Subtask[]) => `t${Math.max(...subtasks.map((s) => Number(s.id.slice(1)))) + 1}`;
 
 /** Check a plan the planner returned. Errors are plain sentences for the user. With `only`, that agent owns every job, whatever the planner said. */
 export function validatePlan(raw: unknown, at: { base: string; baseSha: string; only?: Owner }): { plan?: Plan; errors: string[] } {
