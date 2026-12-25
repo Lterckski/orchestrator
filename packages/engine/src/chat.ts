@@ -4,7 +4,7 @@ import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
 import { diffAgainst, stateDirOf, worktreeOf } from './git.js';
 import { jobRef, runDirOf, type EngineOptions } from './orchestrate.js';
-import { AGENT_NAMES, type Owner, type Plan } from './plan.js';
+import { AGENT_NAMES, startOf, type Owner, type Plan } from './plan.js';
 import { questionPrompt, type ChatTurn } from './prompts.js';
 
 /** One message in a run's chat. `job` is what it is about; without one, the whole run. */
@@ -52,7 +52,7 @@ export async function askAbout(repo: string, plan: Plan, q: { text: string; job?
     history,
     handoff: saved(`handoffs/${job?.id}.md`),
     review: saved(`reviews/${job?.id}.md`),
-    diff: built ? await diffAgainst(repo, plan.base, jobRef(plan, job.id)) : '',
+    diff: built ? await diffAgainst(repo, startOf(plan, job), jobRef(plan, job.id)) : '',
   });
   const first: Owner = plan.only ?? job?.owner ?? 'claude';
   const team: Owner[] = plan.only ? [first] : [first, first === 'claude' ? 'agy' : 'claude'];

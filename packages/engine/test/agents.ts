@@ -16,7 +16,7 @@ prompt="$2"
 id=\${prompt#*"
 Task t"}
 [ "$id" = "$prompt" ] && id= || id=t\${id%%:*}
-# together: the verdict lines of the check of all jobs together. refused-once: do the work, then get refused before the handoff.
+# together: the verdict lines of the check of all jobs together (together-once: only of the first one). refused-once: do the work, then get refused before the handoff.
 if [ -f "$bins/${name}.refused-once" ] && [ -n "$id" ]; then rm "$bins/${name}.refused-once"; echo ${name} >> "$id.txt"; echo 'auto-denied' >&2; printf '%s' '${wrap('')}'; exit 0; fi
 refused() { [ -f "$bins/${name}.refused" ] && { echo 'auto-denied' >&2; printf '%s' '${wrap('')}'; exit 0; }; }
 case "$*" in
@@ -29,7 +29,8 @@ case "$*" in
     fi
     refused
     if printf '%s' "$prompt" | grep -q 'You are checking'; then
-      ls > "$bins/together.files"; v=$(cat "$bins/together" 2>/dev/null || echo 'VERDICT: PASS')
+      ls > "$bins/together.files"; [ -f "$bins/keep-look" ] && cp .cadre-look/* "$(cat "$bins/keep-look")" # the pictures are gone with the folder
+      v=$(cat "$bins/together" 2>/dev/null || cat "$bins/together-once" 2>/dev/null || echo 'VERDICT: PASS'); rm -f "$bins/together-once"
       printf '%s' '${wrap('VV')}' | sed "s/VV/$v/"; exit 0
     fi
     [ -f "$bins/${name}.review-delay" ] && sleep "$(cat "$bins/${name}.review-delay")"
@@ -40,6 +41,8 @@ esac
 [ -f "$bins/${name}.cap" ] && { echo "RESOURCE_EXHAUSTED: quota" >&2; exit 1; }
 refused
 [ -n "$id" ] || { echo "fake ${name}: no task id in the prompt" >&2; exit 1; }
+# last.fails: the job that makes the last fixes fails.
+printf '%s' "$prompt" | grep -q 'These are the last fixes' && [ -f "$bins/last.fails" ] && { echo 'it broke' >&2; exit 1; }
 touch "$bins/started.$id"
 [ -f "$bins/${name}.delay" ] && sleep "$(cat "$bins/${name}.delay")"
 # Barrier: wait (up to 5s) until N jobs have started, to prove they run side by side.
@@ -53,6 +56,7 @@ if [ -f "$bins/steps" ]; then
 fi
 echo ${name} >> "$id.txt"
 echo "did $id" > HANDOFF.md
+[ -f "$bins/try" ] && cp "$bins/try" TRY_IT.json # try: the steps to try the page with
 echo $id >> "$bins/${name}.done"
 printf '%s' '${wrap('done')}'
 `;

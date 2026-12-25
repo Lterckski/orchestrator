@@ -4,7 +4,7 @@ import { join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { closePreview, localUrl, openPreview, runShell, type Plan, type Preview } from '@orchestrator/engine';
 
-const SCHEME = 'cadre-preview';
+export const SCHEME = 'cadre-preview';
 // Must run before the app is ready. "Standard" and "secure" make it behave like a normal https site.
 protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -12,7 +12,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: 
 const START_MS = 5 * 60_000;
 
 /** The files of the copy, as a site. Nothing outside it, also not through a link in it. */
-function serveFiles(from: Session, dir: string): void {
+export function serveFiles(from: Session, dir: string): void {
   const root = realpathSync(dir);
   from.protocol.handle(SCHEME, (req) => {
     try {
@@ -29,6 +29,8 @@ function serveFiles(from: Session, dir: string): void {
     return new Response('Not found', { status: 404 });
   });
 }
+
+export const pageUrl = (page: string) => `${SCHEME}://work/${page.split('/').map(encodeURIComponent).join('/')}`;
 
 /** Run the project's own dev server and wait for the address it prints. */
 function startServer(start: NonNullable<Preview['start']>, signal: AbortSignal): { url: Promise<string>; ended: Promise<unknown> } {
@@ -154,8 +156,6 @@ export function registerPreview(planFor: (dir: string, run: unknown) => { repo: 
       throw err;
     }
   };
-
-  const pageUrl = (page: string) => `${SCHEME}://work/${page.split('/').map(encodeURIComponent).join('/')}`;
 
   ipcMain.handle('preview:open', async (e, dir: string, run: unknown, ids: unknown) => {
     try {

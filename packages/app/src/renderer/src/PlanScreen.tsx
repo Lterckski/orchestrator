@@ -104,6 +104,16 @@ export function PlanScreen({ plan, usage, act }: { plan: Plan; usage: Usage | nu
                       <p className="done-when">
                         <span className="faint">Done when</span> {s.doneCheck ? <code>{s.doneCheck}</code> : 'the review passes'}
                       </p>
+                      {!!s.good?.length && (
+                        <details className="good">
+                          <summary>What good looks like</summary>
+                          <ul>
+                            {s.good.map((g) => (
+                              <li key={g}>{g}</li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
                       {act && (
                         <div className="card-actions">
                           <button className="quiet small" onClick={() => setForm(s.id)} disabled={asking}>

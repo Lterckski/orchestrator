@@ -286,6 +286,10 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--text); f
 .card h4, .card-title { display: block; font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .card .files { color: var(--text-3); padding-top: 6px; overflow-wrap: anywhere; }
 .card .done-when { padding-top: 4px; font-size: 12px; }
+.card .good { padding-top: 6px; font-size: 13px; color: var(--text-2); }
+.card .good summary { cursor: pointer; font-size: 12px; color: var(--text-3); width: fit-content; }
+.card .good ul { list-style: disc; padding: 6px 0 0 18px; margin: 0; }
+.card .good li { padding-bottom: 4px; line-height: 1.45; }
 .card-actions { display: flex; gap: 4px; padding-top: 8px; margin: 0 -10px -6px; }
 .card.movable { cursor: grab; }
 .card.movable:active { cursor: grabbing; }

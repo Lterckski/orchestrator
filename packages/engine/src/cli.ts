@@ -38,6 +38,7 @@ function describe(e: Exclude<EngineEvent, { type: 'progress' }>): string {
 const TOGETHER = {
   checking: 'being checked',
   pass: 'the finished jobs fit together',
+  fixing: 'fixing what the check of the whole found',
   changes: "the finished jobs don't work together yet (see reviews/all.md)",
   unfinished: 'the check of all jobs together did not finish',
 };

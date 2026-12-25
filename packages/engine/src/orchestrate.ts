@@ -4,8 +4,10 @@ import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
 import { runShell } from './proc.js';
 import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf, tracksStateDir, worktreeOf } from './git.js';
-import { AGENT_NAMES, newAsks, nextWave, renderPlanMd, runStatus, validatePlan, type Owner, type Plan, type RunStatus, type Subtask, type Together } from './plan.js';
-import { REFUSED_BEFORE, extractJson, fixBrief, parseTogether, parseVerdict, planPrompt, reviewPrompt, taskBrief, togetherPrompt, type ChatTurn } from './prompts.js';
+import { AGENT_NAMES, newAsks, nextWave, renderPlanMd, runStatus, startOf, validatePlan, type Owner, type Plan, type RunStatus, type Subtask, type Together } from './plan.js';
+import { REFUSED_BEFORE, extractJson, fixBrief, lastBrief, parseTogether, parseVerdict, planPrompt, reviewPrompt, taskBrief, togetherPrompt, type ChatTurn } from './prompts.js';
+import { TRY_FILE, describeLooks, parseTryIt, type LookAt, type TryIt } from './look.js';
+import { whatToOpen } from './preview.js';
 import { STEPS_FILE, actionOf, parseSteps, type Step } from './progress.js';
 import type { AgentResult, AgentSettings } from './types.js';
 import { forgetGoal, noteGoal } from './projects.js';
@@ -33,6 +35,8 @@ export interface EngineOptions {
    * `withdrawn` aborts when the question no longer holds, because the user asked for a change first. It is asked again after that.
    */
   approveMergeBetweenWaves?: (ids: string[], withdrawn: AbortSignal) => Promise<boolean>;
+  /** Opens the finished pages in a browser for the final check. Without it, the checker only reads the code. */
+  look?: LookAt;
   /** Aborting it stops planning, or every job of a run. Unfinished jobs go on hold; finished ones stay ready to merge. */
   signal?: AbortSignal;
 }
@@ -93,7 +97,9 @@ export async function openRun(repo: string, run: string): Promise<Plan> {
         s.note = 'cut off before it finished';
       }
     }
-  if (plan.together?.state === 'checking') plan.together.state = 'unfinished';
+  // Last fixes that were cut off: the jobs below them are whole without them.
+  plan.subtasks = plan.subtasks.filter((s) => !s.last || s.status !== 'held');
+  if (plan.together?.state === 'checking' || plan.together?.state === 'fixing') plan.together.state = 'unfinished';
   return plan;
 }
 
@@ -217,7 +223,7 @@ export function askChange(repo: string, plan: Plan, id: string, text: string): P
 /** Put a job back to the start: its half-done work and old reviews go. */
 async function startOver(repo: string, plan: Plan, s: Subtask): Promise<void> {
   await discardWorktree(repo, jobRef(plan, s.id));
-  for (const f of [`reviews/${s.id}.md`, `reviews/${s.id}.before.md`, `handoffs/${s.id}.md`]) rmSync(join(runDirOf(repo, plan), f), { force: true });
+  for (const f of [`reviews/${s.id}.md`, `reviews/${s.id}.before.md`, `handoffs/${s.id}.md`, `handoffs/${s.id}.try.json`]) rmSync(join(runDirOf(repo, plan), f), { force: true });
   delete s.note;
   s.status = 'planned';
 }
@@ -283,6 +289,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
 
   const collectHandoff = (s: Subtask, wt: string) => {
     rmSync(join(wt, STEPS_FILE), { recursive: true, force: true }); // only for watching: never part of the change
+    if (existsSync(join(wt, TRY_FILE))) renameSync(join(wt, TRY_FILE), join(files, 'handoffs', `${s.id}.try.json`));
     const from = join(wt, 'HANDOFF.md');
     const to = join(files, 'handoffs', `${s.id}.md`);
     if (existsSync(from)) renameSync(from, to);
@@ -292,7 +299,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
   const review = async (s: Subtask, wt: string, check: string, handoff: string) => {
     const other: Owner = s.owner === 'claude' ? 'agy' : 'claude';
     const reviewer: Owner = plan.only ?? (capped[other] ? s.owner : other);
-    const prompt = reviewPrompt(s, plan, { diff: await diffAgainst(repo, plan.base, jobRef(plan, s.id)), checkResult: check, handoff });
+    const prompt = reviewPrompt(s, plan, { diff: await diffAgainst(repo, startOf(plan, s), jobRef(plan, s.id)), checkResult: check, handoff });
     writeFileSync(join(files, 'reviews', `${s.id}.prompt.md`), prompt);
     emit({ type: 'agent-start', id: s.id, agent: reviewer, kind: 'review' });
     const r = await run(reviewer, s, wt, prompt, 'review');
@@ -303,12 +310,8 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     return { verdict, reviewer, text: r.response };
   };
 
-  const runOne = async (s: Subtask) => {
-    if (s.fixing) return fixAgain(s);
-    if (capped[s.owner]) return setStatus(s, 'held', `${AGENT_NAMES[s.owner]} usage limit`);
-    const wt = await addWorktree(repo, jobRef(plan, s.id), plan.base);
-    const brief = taskBrief(s, wt, plan);
-    const asks = newAsks(s); // the ones in the brief: more can come in while the agent works
+  /** Have a job's agent do the work of a brief, and commit it. Undefined when it didn't get done: the job's status says why. */
+  const build = async (s: Subtask, wt: string, brief: string) => {
     writeFileSync(join(files, 'tasks', `${s.id}.md`), brief);
     setStatus(s, 'working');
     emit({ type: 'agent-start', id: s.id, agent: s.owner, kind: 'task' });
@@ -316,12 +319,23 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     // One refused command ends an agy run without an answer, often when the work is nearly done. One more go, on top of it.
     if (r.outcome === 'failed' && r.denied) r = await run(s.owner, s, wt, `${brief}\n\n${REFUSED_BEFORE}`, 'task');
     emit({ type: 'agent-end', id: s.id, agent: s.owner, kind: 'task', outcome: r.outcome });
-    if (r.outcome === 'cap') return setStatus(s, 'held', `${AGENT_NAMES[s.owner]} usage limit`);
-    if (r.outcome === 'failed') return setStatus(s, 'failed', r.denied ? 'it was refused a command it needed' : 'the agent failed; see orchestrator/runs');
+    if (r.outcome === 'cap') return void setStatus(s, 'held', `${AGENT_NAMES[s.owner]} usage limit`);
+    if (r.outcome === 'failed') return void setStatus(s, 'failed', r.denied ? 'it was refused a command it needed' : 'the agent failed; see orchestrator/runs');
 
-    let handoff = collectHandoff(s, wt);
-    let check = await doneCheck(s, wt);
-    if (!(await commitAll(wt, `${s.id}: ${s.title}`))) return setStatus(s, 'failed', 'no changes');
+    const handoff = collectHandoff(s, wt);
+    const check = await doneCheck(s, wt);
+    if (!(await commitAll(wt, `${s.id}: ${s.title}`))) return void setStatus(s, 'failed', 'no changes');
+    return { handoff, check };
+  };
+
+  const runOne = async (s: Subtask) => {
+    if (s.fixing) return fixAgain(s);
+    if (capped[s.owner]) return setStatus(s, 'held', `${AGENT_NAMES[s.owner]} usage limit`);
+    const wt = await addWorktree(repo, jobRef(plan, s.id), plan.base);
+    const asks = newAsks(s); // the ones in the brief: more can come in while the agent works
+    const built = await build(s, wt, taskBrief(s, wt, plan));
+    if (!built) return;
+    let { handoff, check } = built;
     asks.forEach((a) => (a.done = true));
     if (newAsks(s).length) ({ check, handoff } = await fix(s, wt, '', handoff));
     let rv = await review(s, wt, check, handoff);
@@ -391,23 +405,87 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     }
   };
 
-  /** Combine every finished job in a worktree of its own, run their checks there, and have one agent see if it works as a whole. */
-  const checkTogether = async () => {
-    const done = plan.subtasks.filter((s) => s.status === 'reviewed' || s.status === 'merged');
-    const fixable = done.filter((s) => s.status === 'reviewed');
+  /** Take the last fixes out of the plan. The jobs below them stay as they are. */
+  const dropLast = async (s: Subtask) => {
+    await discardWorktree(repo, jobRef(plan, s.id));
+    for (const f of [`tasks/${s.id}.md`, `reviews/${s.id}.md`, `reviews/${s.id}.before.md`, `handoffs/${s.id}.md`, `handoffs/${s.id}.try.json`]) rmSync(join(files, f), { force: true });
+    plan.subtasks = plan.subtasks.filter((x) => x !== s);
+    savePlan(repo, plan);
+  };
+
+  /** Fix what the check of the whole found, as a job on top of all the others. Undefined when that didn't work out. */
+  const makeLastFixes = async (done: Subtask[], named: string, points: string, from: string) => {
+    const by = done.find((s) => s.id === named)!.owner;
+    const owner = capped[by] && !plan.only ? (by === 'claude' ? 'agy' : 'claude') : by;
+    if (capped[owner]) return;
+    const s: Subtask = {
+      id: `t${Math.max(...plan.subtasks.map((x) => Number(x.id.slice(1)))) + 1}`,
+      title: 'Fix what the final check found',
+      owner,
+      files: [...new Set(done.flatMap((x) => x.files))],
+      dependsOn: done.map((x) => x.id),
+      doneCheck: [...new Set(done.flatMap((x) => x.doneCheck ?? []))].join(' && ') || null,
+      last: true,
+      from,
+      status: 'planned',
+    };
+    await discardWorktree(repo, jobRef(plan, s.id)); // left over when the app quit during the last fixes
+    const wt = await addWorktree(repo, jobRef(plan, s.id), from);
+    plan.subtasks.push(s);
+    try {
+      if (await build(s, wt, lastBrief(s, wt, plan, points))) return s;
+    } catch {
+      // stopped, or git failed
+    }
+    await dropLast(s);
+  };
+
+  /** Open what the jobs made in a browser and use it as they wrote down. Empty when there is no page, or no browser. */
+  const seeIt = async (wt: string, done: Subtask[]) => {
+    if (!opts.look) return '';
+    const { pages, start } = await whatToOpen(wt, plan.baseSha);
+    // shortcut: a project with its own dev server isn't opened, because starting it needs the user's yes (see the Preview button).
+    if (start || !pages.length) return '';
+    try {
+      const tries = new Map<string, TryIt>(); // one per page: a later job knows the page best
+      for (const s of done) {
+        const f = join(files, 'handoffs', `${s.id}.try.json`);
+        const t = existsSync(f) ? parseTryIt(readFileSync(f, 'utf8')) : undefined;
+        if (t && pages.includes(t.page)) tries.set(t.page, t);
+      }
+      return describeLooks(wt, await opts.look(wt, tries.size ? [...tries.values()].slice(0, 3) : [{ page: pages[0], steps: [] }], opts.signal));
+    } catch (e) {
+      opts.signal?.throwIfAborted();
+      return `Cadre could not open the page (${(e as Error).message}), so there are no pictures.`;
+    }
+  };
+
+  /**
+   * Combine every finished job in a worktree of its own, run their checks there, and have one agent see if the whole works and is good enough.
+   * What it finds is fixed once, and then checked again with those last fixes in (`fresh`), before the user is asked anything.
+   */
+  const checkTogether = async (fresh?: Subtask, before?: string) => {
+    const done = plan.subtasks.filter((s) => s.status === 'reviewed' || s.status === 'merged' || s === fresh);
+    const fixable = done.filter((s) => s.status !== 'merged');
+    const last = fixable.find((s) => s.last);
     if (opts.signal?.aborted || done.length < 2 || !fixable.length) return;
-    const team = (plan.only ? [plan.only] : (['claude', 'agy'] as const)).filter((a) => !capped[a]);
+    const team = (plan.only ? [plan.only] : (['claude', 'agy'] as const)).filter((a) => !capped[a]).sort((a, b) => Number(a === last?.owner) - Number(b === last?.owner));
     const t: Together = { state: 'checking', by: team[0] ?? plan.only ?? 'claude', ids: done.map((s) => s.id), review: '' };
     const say = (state: Together['state'], review = '') => {
       Object.assign(t, { state, review });
       if (review) writeFileSync(join(files, 'reviews', 'all.md'), review);
       plan.together = t;
+      const s = state === 'pass' ? last : state === 'unfinished' ? fresh : undefined;
+      if (s) {
+        writeFileSync(join(files, 'reviews', `${s.id}.md`), review || '(review did not finish)');
+        setReviewed(s, { reviewer: t.by, verdict: state === 'pass' ? 'PASS' : undefined }, s.doneCheck ? 'pass' : 'review only');
+      }
       savePlan(repo, plan);
       emit({ type: 'together' });
     };
-    /** Something doesn't fit: the job that has to change gets the points as its review, so it can be sent back like any other. */
+    /** Something isn't right, and it stays that way for now: the job that has to change gets the points as its review, so it can be sent back like any other. */
     const blame = (id: string, review: string) => {
-      const s = fixable.find((x) => x.id === id)!;
+      const s = last ?? fixable.find((x) => x.id === id) ?? fixable[fixable.length - 1];
       writeFileSync(join(files, 'reviews', `${id}.md`), review);
       setStatus(s, 'reviewed', `${t.by} review: CHANGES; check: ${/; check: (.*)/.exec(s.note ?? '')?.[1] ?? 'pass'}`);
       say('changes', review);
@@ -417,9 +495,10 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     try {
       await discardWorktree(repo, ref); // left over when the app quit during a check
       const wt = await addWorktree(repo, ref, plan.base);
+      let from = plan.baseSha;
       for (const s of fixable) {
         try {
-          await merge(wt, jobRef(plan, s.id), `Combine ${s.id}`);
+          from = await merge(wt, jobRef(plan, s.id), `Combine ${s.id}`);
         } catch {
           return blame(s.id, `VERDICT: CHANGES\n1. This job changes the same lines as another job, so the two can't be merged.`);
         }
@@ -431,19 +510,27 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
         const f = join(files, 'handoffs', `${s.id}.md`);
         return existsSync(f) ? [`${s.id}:\n${readFileSync(f, 'utf8')}`] : [];
       });
-      const ids = fixable.map((s) => s.id);
-      const prompt = togetherPrompt(plan, { done, fixable: ids, diff, checks: checks.join('\n'), notes: notes.join('\n\n') });
+      const ids = last ? [last.id] : done.map((s) => s.id);
+      const prompt = togetherPrompt(plan, { done, fixable: ids, diff, checks: checks.join('\n'), notes: notes.join('\n\n'), before, seen: await seeIt(wt, done) });
       writeFileSync(join(files, 'reviews', 'all.prompt.md'), prompt);
       for (const by of team) {
         t.by = by;
-        const r = await run(by, { id: 'all', doneCheck: null }, wt, prompt, 'review');
+        if (fresh) emit({ type: 'agent-start', id: fresh.id, agent: by, kind: 'review' });
+        const r = await run(by, { id: fresh?.id ?? 'all', doneCheck: null }, wt, prompt, 'review');
+        if (fresh) emit({ type: 'agent-end', id: fresh.id, agent: by, kind: 'review', outcome: r.outcome });
         if (r.outcome === 'cap') continue;
         if (r.outcome !== 'done') break;
         const { verdict, job } = parseTogether(r.response, ids);
         const failed = checks.filter((c) => /^`.*`: FAIL/s.test(c));
         if (verdict === 'PASS' && !failed.length) return say('pass', r.response);
         const points = failed.length ? `\n\nThese checks fail on the combined work:\n${failed.join('\n')}` : '';
-        return blame(job, `${r.response.replace(/VERDICT:\s*PASS/i, 'VERDICT: CHANGES')}${points}`);
+        const review = `${r.response.replace(/VERDICT:\s*PASS/i, 'VERDICT: CHANGES')}${points}`;
+        if (!last) {
+          say('fixing', review);
+          const fixed = await makeLastFixes(done, job, review, from);
+          if (fixed) return await checkTogether(fixed, review);
+        }
+        return blame(job, review);
       }
       say('unfinished');
     } catch {
@@ -473,6 +560,9 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
         s.fixing = s.owner;
         setStatus(s, 'planned');
       }
+      // The last fixes were made on top of the other jobs as they were. If one of those runs again, they no longer fit.
+      const last = plan.subtasks.find((s) => s.last && s.status !== 'merged' && !going.has(s.id));
+      if (last && plan.subtasks.some((s) => !s.last && s.status === 'planned')) await dropLast(last);
       for (const s of nextWave(plan)) if (!going.has(s.id)) going.set(s.id, start(s));
       if (going.size) {
         // Look again twice a second: the user may have handed a held job over (handOver) or asked for a change (askChange).
@@ -538,6 +628,9 @@ export async function rerunJobs(dir: string, plan: Plan, which: { ids: string[];
 export async function mergeApproved(dir: string, plan: Plan, ids: string[]): Promise<void> {
   const { repo, base } = await preflight(dir);
   if (base !== plan.base) throw new Error(`This run started from ${plan.base}, but the project is on ${base} now. Switch to ${plan.base} to merge it.`);
+  const under = plan.subtasks.filter((s) => s.last && s.status === 'reviewed' && ids.includes(s.id)).flatMap((s) => s.dependsOn);
+  const without = plan.subtasks.find((s) => under.includes(s.id) && s.status !== 'merged' && !ids.includes(s.id));
+  if (without) throw new Error(`The last fixes are made on top of the other jobs, so they can't be merged without “${without.title}”. Tick that job too, or untick the fixes.`);
   for (const s of plan.subtasks) {
     if (!ids.includes(s.id) || s.status !== 'reviewed') continue;
     s.commit = await merge(repo, jobRef(plan, s.id), `Merge ${s.id}: ${s.title}`);

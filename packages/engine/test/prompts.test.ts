@@ -90,6 +90,23 @@ describe('prompts', () => {
     expect(parseTogether('VERDICT: PASS', ['t1']).verdict).toBe('PASS');
   });
 
+  it('asks the planner what good looks like for the user, and to keep a screen and its behaviour together', () => {
+    const p = planPrompt('g');
+    expect(p).toContain('"good": [');
+    expect(p).toMatch(/One job owns everything a person sees and does on a screen/);
+  });
+
+  it('holds workers and reviewers to the points of the plan and to finished work, not the least that passes', () => {
+    const job = { ...s, good: ['Pressing + shows a + on the display'] };
+    for (const p of [taskBrief(job, '/w/t1', plan), reviewPrompt(job, plan, { diff: '', checkResult: 'pass', handoff: '' })]) expect(p).toContain('- Pressing + shows a + on the display');
+    expect(taskBrief(job, '/w/t1', plan)).toMatch(/least you can get away with/);
+    expect(taskBrief(job, '/w/t1', plan)).not.toMatch(/Do not add features/);
+    expect(reviewPrompt(job, plan, { diff: '', checkResult: 'pass', handoff: '' })).toMatch(/Say CHANGES when/);
+    const all = togetherPrompt({ ...plan, subtasks: [job, later] }, { done: [job, later], fixable: ['t1'], diff: '', checks: '', notes: '' });
+    expect(all).toContain('Pressing + shows a + on the display');
+    expect(all).not.toMatch(/not for style/);
+  });
+
   it('parses the verdict from the first non-empty line; anything else counts as CHANGES', () => {
     expect(parseVerdict('\nVERDICT: PASS\nfine')).toBe('PASS');
     expect(parseVerdict('**VERDICT: PASS**')).toBe('PASS');

@@ -85,3 +85,9 @@
 - Picking a folder that isn't a git repo asks "Set up … for Cadre?" in a Mac dialog. After a yes it becomes a git repo with its files in one commit; `.env`, key files and installed packages are left out through `.git/info/exclude`. After a no nothing changes. Cadre's own tasks folder, the home folder and a folder with other projects in it are explained instead of offered.
 - When a folder can't be used, the note under the goal box is no longer a red box, and says the goal can still be planned in a new task folder.
 - 186 engine tests, 74 app tests with fake agents, on Linux. Not yet tried on the Mac.
+
+## 2026-12-25 (better results)
+- Plans say what good looks like for each job, in points a person can check ("What good looks like" on the plan cards). Briefs and reviews hold the work to them, one job owns a screen and its behaviour, and a check that only greps for words is no longer asked for.
+- The app opens the finished page out of sight, does the steps the job wrote down (`TRY_IT.json`), and gives the final checker a picture after each one, also at phone size. Projects with a dev server are not opened, because starting one needs a yes.
+- What the final check finds is fixed once and checked again before Review asks for a merge, also when it is in a job that was merged between waves. That costs up to two more agent runs, only when something is found.
+- Tested with fake agents only: 206 engine tests, 79 app tests. The browser step was also tried on the calculator from the real run, and its pictures show the missing operator.

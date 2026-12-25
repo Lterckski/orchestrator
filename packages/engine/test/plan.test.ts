@@ -18,6 +18,12 @@ describe('validatePlan', () => {
     expect(r.plan!.base).toBe('main');
   });
 
+  it('keeps what good looks like for each job, and shows it in plan.md', () => {
+    const { plan } = validatePlan({ ...raw, subtasks: [{ ...raw.subtasks[0], good: ['Every press shows'] }, { ...raw.subtasks[1], good: 'nonsense' }] }, { base: 'main', baseSha: 'a' });
+    expect(plan!.subtasks.map((s) => s.good)).toEqual([['Every press shows'], undefined]);
+    expect(renderPlanMd(plan!)).toContain('- Every press shows');
+  });
+
   it('rejects fewer than 2 or more than 6 subtasks', () => {
     expect(validatePlan({ ...raw, subtasks: raw.subtasks.slice(0, 1) }, { base: 'm', baseSha: 'a' }).errors[0]).toMatch(/2 to 6/);
   });
