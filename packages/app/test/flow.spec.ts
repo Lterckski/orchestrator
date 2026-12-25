@@ -88,7 +88,6 @@ test('a failed job can be run again from the review screen, with the job that wa
 
   rmSync(join(s.bins, 'agy.refused'));
   await page.getByRole('button', { name: 'Run unfinished jobs again' }).click();
-  await page.getByRole('button', { name: 'Merge and continue' }).click({ timeout: 20_000 });
   await expect(page.getByTestId('review-t3')).toContainText('Passed review', { timeout: 20_000 });
   await app.close();
 });

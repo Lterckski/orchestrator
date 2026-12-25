@@ -93,26 +93,6 @@ test('Review: a change goes back to the agent and comes back for another look', 
   await app.close();
 });
 
-test('Review between waves: a change takes the merge question back until it is made', async () => {
-  const s = setup([two[0], { ...two[1], dependsOn: ['t1'] }]);
-  const { app, page, chat } = await launch(s);
-  const gate = page.getByRole('dialog', { name: 'Merge before the next wave' });
-  await expect(gate).toBeVisible(slow);
-  await shot(page, 'chat-under-gate');
-  writeFileSync(join(s.bins, 'claude.delay'), '2');
-  await gate.getByRole('button', { name: 'View changes' }).click();
-  await chat.getByLabel('Ask for a change').fill('one more line');
-  await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'Back to the run' }).click();
-  await expect(gate).toHaveCount(0);
-  await expect(gate).toBeVisible(slow);
-  await expect(gate).toContainText('+2 −0');
-  expect(existsSync(join(s.repo, 't1.txt'))).toBe(false);
-  await gate.getByRole('button', { name: 'Merge and continue' }).click();
-  await expect(page.getByTestId('review-t2')).toContainText('Passed review', slow);
-  await app.close();
-});
-
 test('a question nobody can answer goes back in the box, and so does one you stop', async () => {
   const s = setup(two);
   const { app, page, chat } = await launch(s);

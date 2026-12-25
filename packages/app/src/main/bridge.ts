@@ -52,8 +52,6 @@ const ownerFrom = (v: unknown): Owner => (v === 'agy' ? 'agy' : 'claude');
 
 /** Engine calls the renderer may make. Plan approval and merge approval both come from the user's clicks. */
 export function registerEngine(): void {
-  const gates = new Map<number, { key: string; ids: string[]; answer: (yes: boolean) => void }>();
-  let gateId = 0;
   // The plan the user approved lives here, in main. The renderer only names the run,
   // so it can't swap in other jobs or done-checks (which run as shell commands).
   const plans = new Map<string, Plan>();
@@ -102,7 +100,7 @@ export function registerEngine(): void {
       const repo = await keepTask(key(dir), plan, taskRoot());
       plans.delete(was);
       plans.set(runKey(repo, run), plan);
-      return { key: runKey(repo, run), repo, plan, live: false, gate: null };
+      return { key: runKey(repo, run), repo, plan, live: false };
     }),
   );
   // Only folders this app planned in can be shown.
@@ -149,8 +147,7 @@ export function registerEngine(): void {
       const plan = live ? planFor(dir, run) : await openRun(dir, String(run));
       plans.set(id, plan);
       remember(dir);
-      const gate = [...gates].find(([, g]) => g.key === id);
-      return { key: id, repo: key(dir), unsaved: isDraft(dir), plan, live, gate: gate ? { id: gate[0], ids: gate[1].ids } : null };
+      return { key: id, repo: key(dir), unsaved: isDraft(dir), plan, live };
     }),
   );
 
@@ -161,9 +158,8 @@ export function registerEngine(): void {
       const id = runKey(dir, g.run);
       const saved = savedStatus(dir, g.run);
       const live = running.get(key(dir)) === id;
-      const asking = live && [...gates.values()].some((x) => x.key === id);
       // Saved as running but not going now: the app quit in the middle of it.
-      return { ...g, status: asking ? ('asking' as const) : live ? ('running' as const) : saved === 'running' ? ('hold' as const) : saved };
+      return { ...g, status: live ? ('running' as const) : saved === 'running' ? ('hold' as const) : saved };
     });
   ipcMain.handle('sidebar:list', () => ({
     projects: listProjects()
@@ -310,15 +306,6 @@ export function registerEngine(): void {
           if (event.type === 'status' || event.type === 'together') send('plan:update', id, { plan });
           if (event.type === 'held') tell(event.reason, plan);
         },
-        approveMergeBetweenWaves: (ids, withdrawn) =>
-          new Promise<boolean>((resolve) => {
-            const gate = ++gateId;
-            gates.set(gate, { key: id, ids, answer: resolve });
-            signal.addEventListener('abort', () => (gates.delete(gate), resolve(false)));
-            withdrawn.addEventListener('abort', () => (gates.delete(gate), send('gate:between', id, { gate: null }), resolve(false)));
-            send('gate:between', id, { gate: { id: gate, ids } });
-            tell('Cadre is waiting for you to merge', plan);
-          }),
       })).finally(() => {
         running.delete(key(dir));
         send('run:end', id, { plan }); // a window that was reloaded or reopened isn't waiting for this call's answer
@@ -344,11 +331,6 @@ export function registerEngine(): void {
   });
   // Give a job that is on hold to the other agent while the run is going.
   ipcMain.handle('run:hand-over', (_e, dir: string, run: string, id: string, owner: string) => wrap(() => handOver(key(dir), planFor(dir, run), String(id), ownerFrom(owner))));
-
-  ipcMain.handle('gate:answer', (_e, id: number, yes: boolean) => {
-    gates.get(id)?.answer(yes);
-    gates.delete(id);
-  });
 
   ipcMain.handle('merge', (_e, dir: string, run: string, ids: string[]) =>
     wrap(async () => {

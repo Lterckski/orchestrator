@@ -122,7 +122,7 @@ test('the plan shows its waves as steps, says where you decide, and keeps the bu
   const { app, page } = await launch(s, false);
   await expect(page.getByRole('region', { name: 'Wave 1' })).toContainText('1 job');
   await expect(page.getByRole('region', { name: 'Wave 1' }).getByTestId('lane-agy')).toContainText('No job in this wave');
-  await expect(page.locator('.checkpoint')).toHaveText(['You check wave 1 and merge it, then wave 2 starts', 'You review the result and choose what to merge']);
+  await expect(page.locator('.checkpoint')).toHaveText(['You review the result and choose what to merge']);
   // At the smallest window too: on one line with the message box, inside the window.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(920, 700));
   const ask = (await page.getByLabel('Ask for a change to the plan').boundingBox())!;
@@ -131,20 +131,22 @@ test('the plan shows its waves as steps, says where you decide, and keeps the bu
   await app.close();
 });
 
-test('the question between waves names the jobs and lets you look first', async () => {
+test('a later wave starts by itself, and a job is merged only together with what it builds on', async () => {
   const s = setup([two[0], { ...two[1], dependsOn: ['t1'] }]);
   const { app, page } = await launch(s);
-  const gate = page.getByRole('dialog', { name: 'Merge before the next wave' });
-  await expect(gate).toContainText('Wave 1 is reviewed. Merge it so wave 2 can start?', review);
-  await expect(gate).toContainText('one');
-  await expect(gate).toContainText('+1 −0');
-  await gate.getByRole('button', { name: 'View changes' }).click();
-  await expect(page.getByTestId('job-detail').locator('.line.add')).toHaveText('+claude');
+  await expect(page.getByRole('heading', { name: '2 ready to merge' })).toBeVisible(review);
   expect(existsSync(join(s.repo, 't1.txt'))).toBe(false);
-  await page.getByRole('button', { name: 'Back to the run' }).click();
-  await gate.getByRole('button', { name: 'Merge and continue' }).click();
-  await expect(page.getByTestId('review-t2')).toContainText('Passed review', review);
-  expect(existsSync(join(s.repo, 't1.txt'))).toBe(true);
+  const one = page.getByLabel('Merge one');
+  const other = page.getByLabel('Merge two');
+  await one.uncheck();
+  await expect(other).not.toBeChecked();
+  await other.check();
+  await expect(one).toBeChecked();
+  await other.uncheck();
+  await expect(one).toBeChecked();
+  await page.getByRole('button', { name: 'Merge 1 into main' }).click();
+  await expect.poll(() => existsSync(join(s.repo, 't1.txt'))).toBe(true);
+  expect(existsSync(join(s.repo, 't2.txt'))).toBe(false);
   await app.close();
 });
 

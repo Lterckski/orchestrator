@@ -3,7 +3,7 @@ import type { Owner, Plan, Subtask } from '@orchestrator/engine';
 import type { Usage } from '../../preload/index';
 import { nameOf, otherOf, teamOf } from './agents';
 import type { Desks } from './desks';
-import { early, finished, onNow, passed, plural, reviewOf, sayJob, waves, whyNot } from './jobs';
+import { early, finished, onNow, passed, plural, reviewOf, sayJob, whyNot } from './jobs';
 import { LiveJob } from './Office';
 import type { AgentChoices } from './Home';
 import type { Page } from './pages';
@@ -33,7 +33,7 @@ type Props = {
   onPlanAgain: () => void;
 };
 
-/** Gate 2, and the closer look at a wave in the middle of a run. Nothing merges without the button at the bottom. */
+/** Gate 2, and the closer look at a job in the middle of a run. Nothing merges without the button at the bottom. */
 export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked, agents, onChange, onMerge, onAgain, onBackToRun, onLater, onPlanAgain }: Props) {
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
   const [tab, setTab] = useState<Tab>(first);
@@ -41,25 +41,28 @@ export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked
   const live = page.stage === 'running';
 
   const merged = plan.subtasks.filter((s) => s.status === 'merged');
-  // Between waves only the jobs in question are listed. Merged jobs leave the list, unless there is nothing else to show.
-  const left = plan.subtasks.filter((s) => (page.gate ? page.gate.ids.includes(s.id) : s.status !== 'merged'));
+  // Merged jobs leave the list, unless there is nothing else to show.
+  const left = plan.subtasks.filter((s) => s.status !== 'merged');
   // The picked one stays listed too: a done agent's job can be opened after its merge.
   const jobs = left.length ? [...left, ...plan.subtasks.filter((s) => s.id === picked && !left.includes(s))] : merged;
   const cur = jobs.find((s) => s.id === picked) ?? jobs[0];
-  const ticked = (s: Subtask) => s.status === 'reviewed' && (ticks[s.id] ?? passed(s));
+  // A job holds the work it builds on, so it is only ticked together with that.
+  const under = (s: Subtask) => plan.subtasks.filter((d) => s.dependsOn.includes(d.id) && d.status !== 'merged');
+  const ticked = (s: Subtask): boolean => s.status === 'reviewed' && (ticks[s.id] ?? passed(s)) && under(s).every(ticked);
+  const withUnder = (s: Subtask): Subtask[] => [s, ...under(s).flatMap(withUnder)];
+  const toggle = (s: Subtask) => setTicks((t) => ({ ...t, ...(ticked(s) ? { [s.id]: false } : Object.fromEntries(withUnder(s).map((x) => [x.id, true]))) }));
   const chosen = jobs.filter(ticked);
   const ready = jobs.filter(passed).length;
   const look = jobs.filter((s) => s.status === 'reviewed').length;
   const unfinished = plan.subtasks.filter((s) => s.status === 'held' || s.status === 'failed');
-  const wave = page.gate && waves(plan.subtasks).findIndex((w) => w.some((s) => page.gate!.ids.includes(s.id))) + 1;
-  // What the button would merge. With nothing ticked, or between waves, the job that is open.
+  // What the button would merge. With nothing ticked, or while the run goes on, the job that is open.
   const show = chosen.length && !live ? chosen : cur?.status === 'reviewed' ? [cur] : [];
   const target = page.isTask ? 'your task folder' : plan.base;
 
   return (
     <>
       {!live && teamOf(plan.only).map((a) => <OutBanner key={a.id} owner={a.id} plan={plan} usage={usage} onGive={(ids, owner) => onAgain(ids, owner)} />)}
-      {!page.gate && <Together plan={plan} />}
+      <Together plan={plan} />
       {page.notes.map((n, i) => (
         <p key={i} className="banner">
           {n}
@@ -67,13 +70,13 @@ export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked
       ))}
       <div className="review">
         <div className="review-list">
-          <h2>{wave ? `Wave ${wave}` : ready ? `${ready} ready to merge` : look ? `${look} to look at` : left.length ? 'Nothing to merge yet' : 'All merged'}</h2>
+          <h2>{ready ? `${ready} ready to merge` : look ? `${look} to look at` : left.length ? 'Nothing to merge yet' : 'All merged'}</h2>
           {jobs.map((s) => {
             const say = sayJob(s, plan, page.desks, usage);
             return (
               <div key={s.id} className={`review-row${s === cur ? ' on' : ''}`} data-testid={`review-${s.id}`}>
-                {s.status !== 'merged' && !page.gate && (
-                  <input type="checkbox" checked={ticked(s)} disabled={s.status !== 'reviewed' || live} onChange={() => setTicks((t) => ({ ...t, [s.id]: !ticked(s) }))} aria-label={`Merge ${s.title}`} />
+                {s.status !== 'merged' && (
+                  <input type="checkbox" checked={ticked(s)} disabled={s.status !== 'reviewed' || live} onChange={() => toggle(s)} aria-label={`Merge ${s.title}`} />
                 )}
                 <button aria-current={s === cur} onClick={() => (setPicked(s.id), setTab('changes'))}>
                   <span>{s.title}</span>
@@ -84,7 +87,7 @@ export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked
               </div>
             );
           })}
-          {merged.length > 0 && jobs !== merged && !page.gate && <p className="faint already">Already merged: {plural(merged.length, 'job')}.</p>}
+          {merged.length > 0 && jobs !== merged && <p className="faint already">Already merged: {plural(merged.length, 'job')}.</p>}
           {!live && unfinished.length > 0 && (
             <button className="small rerun-all" onClick={() => onAgain(unfinished.map((s) => s.id))} title="Starts the failed, stopped and held jobs over. After a usage limit, wait until it has refilled.">
               Run unfinished jobs again

@@ -131,9 +131,9 @@ export function PlanScreen({ plan, usage, act }: { plan: Plan; usage: Usage | nu
                 }
               </Columns>
             </Wave>
-            <p className="checkpoint">{i + 1 < rows.length ? `You check wave ${i + 1} and merge it, then wave ${i + 2} starts` : 'You review the result and choose what to merge'}</p>
           </Fragment>
         ))}
+        <p className="checkpoint">You review the result and choose what to merge</p>
       </div>
       {act && (
         <div className="ask-bar">

@@ -69,7 +69,6 @@ export function App() {
   useEffect(() => {
     const offs = [
       api.onPlan(({ key, plan }) => (dispatch({ type: 'set', key, to: { plan } }), relist())),
-      api.onGate(({ key, gate }) => (dispatch({ type: 'set', key, to: { gate } }), relist())),
       api.onEnd(({ key, plan }) => (dispatch({ type: 'end', key, plan }), relist())),
       api.onEvent(({ key, event }) => dispatch({ type: 'event', key, event })),
     ];
@@ -167,7 +166,7 @@ export function App() {
     if (!r.value) return back(was); // stopped
     if ('reply' in r.value) return back({ ...was, goal: '', chat: [...chat, { who: 'you', text: message }, { who: r.value.by, text: r.value.reply }] });
     const p = r.value.plan;
-    const next = pageFrom({ key: `${where.repo}\n${p.run}`, repo: where.repo, unsaved: where.unsaved, plan: p, live: false, gate: null }, was.isTask);
+    const next = pageFrom({ key: `${where.repo}\n${p.run}`, repo: where.repo, unsaved: where.unsaved, plan: p, live: false }, was.isTask);
     dispatch({ type: 'put', page: { ...next, planner: only ?? planner } });
     dispatch({ type: 'drop', key });
     if (at.current === key) show(next.key);
@@ -178,7 +177,7 @@ export function App() {
   async function openRun(path: string, isTask: boolean, goal: SideGoal) {
     if (!goal.run) return useFolder(path, { ...emptyDraft, goal: goal.goal, isTask });
     const known = Object.values(pages).find((p) => p.plan?.run === goal.run && p.repo?.split('/').pop() === path.split('/').pop());
-    if (known && known.stage === 'running') return show(known.key, known.gate ? 'run' : undefined);
+    if (known && known.stage === 'running') return show(known.key);
     const r = await api.openRun(path, goal.run);
     if (!r.ok) return toStart({ ...emptyDraft, error: r.error });
     dispatch({ type: 'put', page: { ...pageFrom(r.value, isTask), planner: known?.planner ?? r.value.plan.only ?? 'claude' } });
@@ -245,7 +244,7 @@ export function App() {
 
   function stop(p: Page) {
     if (!p.repo) return;
-    dispatch({ type: 'set', key: p.key, to: { stopping: true, gate: null } });
+    dispatch({ type: 'set', key: p.key, to: { stopping: true } });
     api.stop(p.repo, p.plan?.run);
   }
 
@@ -412,10 +411,6 @@ export function App() {
                       agents={agents}
                       onChange={(id, text) => change(page, id, text)}
                       onGive={(ids, owner) => give(page, ids, owner)}
-                      onGate={(yes) => {
-                        api.answerGate(page.gate!.id, yes);
-                        dispatch({ type: 'set', key: page.key, to: { gate: null } });
-                      }}
                       onLook={(id, tab = 'changes') => (setPicked(id), setFirstTab(tab), dispatch({ type: 'set', key: page.key, to: { view: 'review' } }))}
                     />
                   )}

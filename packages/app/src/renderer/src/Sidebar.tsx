@@ -16,7 +16,6 @@ type Status = NonNullable<SideGoal['status']>;
 const STATUS: Record<Status, { icon: string; word: string; tone: string }> = {
   plan: { icon: '○', word: 'Plan', tone: 'run' },
   running: { icon: '●', word: 'Running', tone: 'run' },
-  asking: { icon: '●', word: 'Your turn', tone: 'warn' },
   ready: { icon: '◆', word: 'Review', tone: 'pass' },
   hold: { icon: '‖', word: 'On hold', tone: 'warn' },
   merged: { icon: '✓', word: '', tone: 'wait' },
@@ -98,7 +97,7 @@ export function Sidebar({ current, planning, currentKey, refresh, onNew, onNewCh
 
   /** What a folded project still has to say: something waits for you, or something is going on. */
   const news = (goals: SideGoal[], plans: Page[]) => {
-    if (goals.some((g) => g.status === 'asking') || plans.some((p) => p.draft)) return { word: 'Your turn', tone: 'warn' };
+    if (plans.some((p) => p.draft)) return { word: 'Your turn', tone: 'warn' };
     if (goals.some((g) => g.status === 'running')) return { word: 'Running', tone: 'run' };
     if (plans.length) return { word: 'Planning', tone: 'run' };
   };

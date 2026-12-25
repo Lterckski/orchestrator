@@ -248,7 +248,7 @@ export function Home({ repo, repoError, checking, goal, setGoal, canPlan, onPlan
   );
 }
 
-/** One agent's model and effort. "Default" is what its command uses when you run it in Terminal. */
+/** One agent's model and effort. "Default" is what its command uses when you run it in Terminal, except that Antigravity builds with less thinking (settingsFor in the engine). */
 function AgentSetting({ id, models, pick, save }: { id: Owner; models: ModelGroup[] | null; pick: AgentSettings; save: (s: AgentSettings) => void }) {
   const name = nameOf(id);
   const { group, baked } = selected(models ?? [], pick);
@@ -283,6 +283,7 @@ function AgentSetting({ id, models, pick, save }: { id: Owner; models: ModelGrou
         <span className="faint">Effort</span>
         <Segments label={`${name} effort`} value={inName ? (baked ?? '') : (pick.effort ?? '')} onPick={pickEffort} options={(inName ? group!.efforts : ['', ...EFFORTS[id]]).map((e) => ({ value: e, label: EFFORT_LABEL[e] ?? e }))} />
       </div>
+      {id === 'agy' && !pick.model && !pick.effort && <p className="faint small-text">Default thinks less when it builds, and fully when it reviews.</p>}
     </div>
   );
 }

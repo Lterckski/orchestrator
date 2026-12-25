@@ -349,16 +349,10 @@ p.working { display: inline-flex; align-items: center; gap: 10px; font-size: 13p
 .split { flex: 1; min-height: 0; display: flex; }
 .split:has(> .job-panel) > .scroll { padding-right: 24px; }
 .run-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.has-gate { padding-bottom: 260px; }
 .job-panel { width: 340px; max-width: 48%; flex: none; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 16px 18px 24px; border-left: 1px solid var(--rule); background: var(--desk); animation: enter 200ms var(--ease); }
 .panel-head { display: flex; align-items: flex-start; gap: 8px; }
 .panel-head h3 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .job-panel .live-job { padding: 0; background: none; box-shadow: none; }
-.gate { position: absolute; left: 0; right: 0; bottom: 20px; z-index: 20; width: min(620px, calc(100% - 32px)); max-height: 60%; overflow: auto; margin: 0 auto; padding: 18px 20px; background: var(--float); border-radius: var(--r-lg); box-shadow: var(--lift); animation: enter 220ms var(--ease); }
-.gate h2 { font-size: 16px; padding-bottom: 10px; }
-.gate-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; overflow-wrap: anywhere; }
-.gate .actions { padding-top: 14px; }
-.gate .actions .grow { flex: 1 1 200px; }
 
 /* ---- Review ---- */
 .review { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); padding: 0 calc(var(--side) - 24px); }
