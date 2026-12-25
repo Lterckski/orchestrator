@@ -71,7 +71,7 @@ export function RunChat({ id, repo, plan, desks, agents, job, onJob, first, onCh
     return [about, t.change ? sayChange(t, plan, desks) : ''].filter(Boolean).join(' · ');
   };
   return (
-    <section className="ask-bar" aria-label="Chat about this run">
+    <section className="ask-bar run-chat" aria-label="Chat about this run">
       {turns.length > 0 && <Chat turns={turns} note={note} />}
       {error && (
         <p className="alert" role="alert">

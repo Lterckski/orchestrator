@@ -282,6 +282,8 @@ button.card.planned { opacity: 0.6; }
 .ask-bar textarea { padding: 10px 14px; field-sizing: content; max-height: 160px; }
 .ask-bar .working { flex: none; }
 .ask-bar .seg { align-self: center; }
+/* Keeps your messages and Send near the text on a wide screen. */
+.run-chat > * { max-width: 860px; }
 .ask-bar select { width: auto; max-width: 200px; min-height: 38px; text-overflow: ellipsis; }
 .answering { padding-bottom: 10px; }
 .answering p { flex: 1; }
