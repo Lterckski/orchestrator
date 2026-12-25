@@ -5,10 +5,12 @@ import { nameOf, otherOf, teamOf } from './agents';
 import type { Desks } from './desks';
 import { early, finished, onNow, passed, plural, reviewOf, sayJob, waves, whyNot } from './jobs';
 import { LiveJob } from './Office';
+import type { AgentChoices } from './Home';
 import type { Page } from './pages';
 import { Changes } from './Changes';
 import { OutBanner, Together, withoutVerdict } from './RunScreen';
 import { PreviewButton } from './Preview';
+import { RunChat } from './RunChat';
 import { Prose, Segments } from './Ui';
 import { useJob } from './useJob';
 
@@ -22,6 +24,8 @@ type Props = {
   /** What to open first. */
   first: Tab;
   setPicked: (id: string) => void;
+  agents: AgentChoices;
+  onChange: (id: string, text: string) => Promise<string | void>;
   onMerge: (ids: string[]) => Promise<void>;
   onAgain: (ids: string[], owner?: Owner) => void;
   onBackToRun: () => void;
@@ -30,7 +34,7 @@ type Props = {
 };
 
 /** Gate 2, and the closer look at a wave in the middle of a run. Nothing merges without the button at the bottom. */
-export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked, onMerge, onAgain, onBackToRun, onLater, onPlanAgain }: Props) {
+export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked, agents, onChange, onMerge, onAgain, onBackToRun, onLater, onPlanAgain }: Props) {
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
   const [tab, setTab] = useState<Tab>(first);
   const [merging, setMerging] = useState(false);
@@ -87,7 +91,12 @@ export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked
             </button>
           )}
         </div>
-        {cur && <JobDetail key={cur.id} repo={repo} plan={plan} s={cur} desks={page.desks} usage={usage} tab={tab} setTab={setTab} onAgain={live ? null : onAgain} />}
+        {cur && (
+          <div className="review-side">
+            <JobDetail key={cur.id} repo={repo} plan={plan} s={cur} desks={page.desks} usage={usage} tab={tab} setTab={setTab} onAgain={live ? null : onAgain} />
+            <RunChat key={`chat ${cur.id}`} id={page.key} repo={repo} plan={plan} desks={page.desks} agents={agents} job={cur} first="change" onChange={onChange} />
+          </div>
+        )}
       </div>
       <footer className="review-foot">
         <span className="faint grow">{page.isTask ? 'Saves on this Mac only.' : 'Merges on this Mac only. Cadre never pushes.'}</span>

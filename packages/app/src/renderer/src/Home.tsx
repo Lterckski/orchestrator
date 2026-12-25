@@ -294,9 +294,9 @@ export const FolderIcon = () => (
 );
 
 /** Sits where the send button was while the planner works. */
-export function StopPlanning({ onStop }: { onStop?: () => void }) {
+export function StopPlanning({ onStop, label = 'Stop planning' }: { onStop?: () => void; label?: string }) {
   return (
-    <button className="send primary" aria-label="Stop planning" title="Stop planning" onClick={onStop} disabled={!onStop}>
+    <button className="send primary" aria-label={label} title={label} onClick={onStop} disabled={!onStop}>
       <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
         <rect x="2.5" y="2.5" width="9" height="9" rx="2" fill="currentColor" />
       </svg>
@@ -304,8 +304,8 @@ export function StopPlanning({ onStop }: { onStop?: () => void }) {
   );
 }
 
-/** The conversation so far: your messages on the right, the planner's on the left. */
-export function Chat({ turns }: { turns: ChatTurn[] }) {
+/** The conversation so far: your messages on the right, the agents' on the left. A note is a small line under a message. */
+export function Chat<T extends ChatTurn>({ turns, note }: { turns: T[]; note?: (t: T) => string }) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Braces matter: newer Chromium returns a promise from scrollIntoView, and React would call it on unmount.
@@ -321,6 +321,7 @@ export function Chat({ turns }: { turns: ChatTurn[] }) {
             </span>
           )}
           {t.who === 'you' ? t.text : <Prose text={t.text} />}
+          {note?.(t) && <span className="faint block">{note(t)}</span>}
         </div>
       ))}
       <div ref={end} />

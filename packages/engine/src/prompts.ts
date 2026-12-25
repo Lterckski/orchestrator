@@ -66,6 +66,17 @@ ${plan.goal}
 ${others.length ? `Other agents do the other parts:\n${others.map((o) => `- ${o.id}: ${o.title} (${o.files.join(', ') || 'files not listed'}). ${o.status === 'merged' ? 'Done, its files are in this folder.' : 'Not in this folder.'}`).join('\n')}\n` : ''}`;
 }
 
+/** What the user asked for in the chat after approving the plan. */
+function asked(s: Subtask): string {
+  if (!s.asks?.length) return '';
+  return `
+The user, who owns this project, asked for these changes to this task. They count more than the title and a review, and a later one counts more than an earlier one:
+<user-changes>
+${s.asks.map((a) => `- ${a.text}`).join('\n')}
+</user-changes>
+`;
+}
+
 /** Job brief for one subtask, for either agent. */
 export function taskBrief(s: Subtask, worktree: string, plan: Plan): string {
   return `You are working in this folder only: ${worktree}
@@ -73,10 +84,10 @@ Task ${s.id}: ${s.title}
 Files you may change: ${s.files.join(', ') || 'only the ones this task needs'}
 Done when: ${s.doneCheck ? `\`${s.doneCheck}\` passes` : 'a reviewer can confirm the task is complete'}
 
-${around(s, plan)}
+${around(s, plan)}${asked(s)}
 Rules:
 - Follow CLAUDE.md or AGENTS.md in this folder if present.
-- Change only ${s.files.length ? 'the files listed above' : 'the files this task needs'} (and ${STEPS_FILE} and HANDOFF.md, see below), and only inside this folder.
+- Change only ${s.files.length ? 'the files listed above' : 'the files this task needs'} (and ${STEPS_FILE} and HANDOFF.md, see below)${s.asks?.length ? ', plus any other file that a change the user asked for needs' : ''}, and only inside this folder.
 - Commands: you may run read-only ones (${READ_ONLY.join(', ')})${s.doneCheck ? ` and \`${s.doneCheck}\`` : ''}. Any other command, also inside a pipe, is refused and ends your job, so don't try git, rm, curl, wget, sudo or installs. Do not commit or push.
 - Do the work yourself. Do not start other agents or sessions.
 - Stop when the task is done${s.doneCheck ? ` and \`${s.doneCheck}\` passes` : ''}. Do not add features that were not asked for.
@@ -95,7 +106,7 @@ export function reviewPrompt(s: Subtask, plan: Plan, r: { diff: string; checkRes
 Files it was allowed to change: ${s.files.join(', ') || 'any it needs for the task'}
 Done-check result: ${r.checkResult}
 
-${around(s, plan)}
+${around(s, plan)}${asked(s)}
 <handoff>
 ${r.handoff || '(none)'}
 </handoff>
@@ -104,7 +115,7 @@ ${r.handoff || '(none)'}
 ${r.diff || '(empty diff)'}
 </diff>
 
-Check that the change does the task, stays inside the allowed files, and has no bugs you can point to. Do not edit files. If you run commands, use only ${READ_ONLY.join(', ')}. Any other command, also inside a pipe, is refused and ends your review.
+Check that the change does the task, stays inside the allowed files${s.asks?.length ? ' (or files that a change the user asked for needs), does every change the user asked for,' : ','} and has no bugs you can point to. Do not edit files. If you run commands, use only ${READ_ONLY.join(', ')}. Any other command, also inside a pipe, is refused and ends your review.
 Reply with the first line exactly "VERDICT: PASS" or "VERDICT: CHANGES", then short numbered points, each naming the file and line. If the change relies on code that isn't in this folder, end with a section "Assumes": the exact names, arguments and return values it counts on. You can't confirm those, so don't call them correct.`;
 }
 
@@ -146,15 +157,44 @@ export function parseTogether(review: string, fixable: string[]): { verdict: 'PA
   return { verdict: parseVerdict(review), job: fixable.includes(named) ? named : fixable[fixable.length - 1] };
 }
 
-/** One fix round after a CHANGES verdict. */
-export function fixBrief(s: Subtask, worktree: string, plan: Plan, review: string): string {
-  return `${taskBrief(s, worktree, plan)}
+/** One more round on work that is there already: for a review's points, for changes the user asked for (`asks`), or both. */
+export function fixBrief(s: Subtask, worktree: string, plan: Plan, review: string, asks: string[] = []): string {
+  const parts = [taskBrief(s, worktree, plan), 'This task was already done once, and that work is in this folder. Build on it, and write HANDOFF.md again.'];
+  if (asks.length) parts.push(`Make these changes the user just asked for:\n${asks.map((a) => `- ${a}`).join('\n')}`);
+  if (review) parts.push(`A reviewer asked for changes. Fix the points below.\n\n<review>\n${review}\n</review>`);
+  return parts.join('\n\n');
+}
 
-A reviewer asked for changes. Fix the points below, then update HANDOFF.md.
+/** A question from the user on the side, about the whole run or one job. The agent runs read-only and changes nothing. */
+export function questionPrompt(question: string, plan: Plan, r: { job?: Subtask; history: string; handoff: string; review: string; diff: string }): string {
+  const { job } = r;
+  const about = job
+    ? `The question is about job ${job.id}: ${job.title}. ${
+        job.status === 'working'
+          ? `An agent is working on it right now in this folder, so files may be half done. If ${STEPS_FILE} is there, it lists that agent's steps.`
+          : job.status === 'reviewed'
+            ? 'Its finished work is in this folder.'
+            : job.status === 'merged'
+              ? 'Its work is merged into this folder.'
+              : 'It has no finished work yet. This folder holds the project without it.'
+      }`
+    : 'The question is about the whole run. This folder holds the project with the merged jobs only.';
+  const part = (name: string, text: string) => (text ? `\n<${name}>\n${text.length > MAX_DIFF ? `${text.slice(0, MAX_DIFF)}\n(cut here because it is long: read the rest in the files)` : text}\n</${name}>\n` : '');
+  return `You are answering a question from the user while coding agents work on their goal. Your answer changes nothing.
 
-<review>
-${review}
-</review>`;
+<goal>
+${plan.goal}
+</goal>
+
+The jobs:
+${plan.subtasks.map((s) => `- ${s.id}: ${s.title}, by ${AGENT_NAMES[s.owner]} (${s.files.join(', ') || 'files not listed'}). Status: ${s.status}${s.note ? `, ${s.note}` : ''}`).join('\n')}
+
+${about}
+${job ? asked(job) : ''}${part('handoff', r.handoff)}${part('last-review', r.review)}${part('diff', r.diff)}${part('conversation', r.history)}
+Question: ${question}
+
+Look in the files when the answer depends on them. Do not edit any file. If you run commands, use only ${READ_ONLY.join(', ')}. Any other command, also inside a pipe, is refused and ends your answer.
+Answer in plain language and as briefly as the question allows. Say so when you don't know. If the user wants something changed, don't promise it: tell them to send it with "Change" picked instead of "Question".`;
 }
 
 export function parseVerdict(review: string): 'PASS' | 'CHANGES' {

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage, AgentCheck, AgentSettings, Owner, ImportedProject, ChatTurn, PlanOrReply, GoalNote, JobEdit, FileDiff, RunStatus } from '@orchestrator/engine';
+import type { Plan, EngineEvent, LedgerEntry, QuotaBucket, ClaudeUsage, AgentCheck, AgentSettings, Owner, ImportedProject, ChatTurn, RunTurn, PlanOrReply, GoalNote, JobEdit, FileDiff, RunStatus } from '@orchestrator/engine';
 
 export type { FileDiff, JobEdit };
 /** A goal in the sidebar. 'asking' is a run that waits for a yes between waves. */
@@ -9,6 +9,8 @@ export type Gate = { id: number; ids: string[] };
 /** `unsaved`: no task folder yet, because its plan isn't approved. */
 export type OpenedRun = { key: string; repo: string; unsaved?: boolean; plan: Plan; live: boolean; gate: Gate | null };
 export type JobWork = { files: FileDiff[]; tree: string[]; review: string; before: string; handoff: string };
+/** A run's chat: what was said, the question that waits for an answer, and the last message that couldn't be sent. */
+export type RunChatState = { turns: RunTurn[]; asking: { text: string; job?: string; since: number } | null; failed: { text: string; job?: string; error: string } | null };
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 export type Usage = { agy: QuotaBucket[]; claude: ClaudeUsage | null; claudeQuota: QuotaBucket[] };
 export type SidebarData = {
@@ -50,8 +52,14 @@ const api = {
   removeJob: (dir: string, run: string, id: string): Promise<Result<Plan>> => ipcRenderer.invoke('plan:remove-job', dir, run, id),
   discardPlan: (dir: string, run: string): Promise<Result<void>> => ipcRenderer.invoke('plan:discard', dir, run),
   startRun: (dir: string, run: string, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:start', dir, run, agents),
-  /** Run jobs again: reviewed ones get one more fix, the others start over. With an owner, that agent takes them. */
-  runAgain: (dir: string, run: string, ids: string[], owner: Owner | null, agents: Agents): Promise<Result<Plan>> => ipcRenderer.invoke('run:again', dir, run, ids, owner, agents),
+  /** Run jobs again: reviewed ones get one more fix, the others start over. With an owner, that agent takes them. With a message, they are changed as it says. */
+  runAgain: (dir: string, run: string, ids: string[], owner: Owner | null, agents: Agents, message?: string): Promise<Result<Plan>> => ipcRenderer.invoke('run:again', dir, run, ids, owner, agents, message),
+  /** Ask for a change to a job while the run is going. */
+  askChange: (dir: string, run: string, id: string, message: string): Promise<Result<Plan>> => ipcRenderer.invoke('run:change', dir, run, id, message),
+  readChat: (dir: string, run: string): Promise<RunChatState> => ipcRenderer.invoke('chat:read', dir, run),
+  /** Ask a question about a run, or one of its jobs. The answer comes through onChat. */
+  askRun: (dir: string, run: string, text: string, job: string | null, agents: Agents): Promise<void> => ipcRenderer.invoke('chat:ask', dir, run, text, job, agents),
+  stopAnswer: (dir: string, run: string): Promise<void> => ipcRenderer.invoke('chat:stop', dir, run),
   handOver: (dir: string, run: string, id: string, owner: Owner): Promise<Result<Plan>> => ipcRenderer.invoke('run:hand-over', dir, run, id, owner),
   dictate: (): Promise<boolean> => ipcRenderer.invoke('dictate'),
   dictationSettings: (): Promise<void> => ipcRenderer.invoke('dictation:settings'),
@@ -79,7 +87,9 @@ const api = {
   onEvent: (cb: (v: { key: string; event: EngineEvent }) => void) => on('engine:event', cb),
   onPlan: (cb: (v: { key: string; plan: Plan }) => void) => on('plan:update', cb),
   onEnd: (cb: (v: { key: string; plan: Plan }) => void) => on('run:end', cb),
-  onGate: (cb: (v: { key: string; gate: Gate }) => void) => on('gate:between', cb),
+  onChat: (cb: (v: { key: string; chat: RunChatState }) => void) => on('chat:update', cb),
+  /** Null when the question was taken back, because the user asked for a change first. */
+  onGate: (cb: (v: { key: string; gate: Gate | null }) => void) => on('gate:between', cb),
 };
 
 export type Api = typeof api;

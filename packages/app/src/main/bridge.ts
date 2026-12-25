@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { registerPreview } from './preview';
-import { planOrReply, openRun, runDirOf, savedStatus, moveJob, editJob, addJob, removeJob, discardPlan, handOver, jobFile, jobFiles, pushCommand, type ChatTurn, type JobEdit, runAll, rerunJobs, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, keepTask, clearDrafts, draftsRoot, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, isPlainFolder, plainFolderFiles, setUpFolder, type Plan, type EngineEvent, type AgentSettings, type GoalNote, type Owner } from '@orchestrator/engine';
+import { planOrReply, openRun, runDirOf, savedStatus, moveJob, editJob, addJob, removeJob, discardPlan, handOver, askChange, askAbout, readChat, addToChat, jobFile, jobFiles, pushCommand, type ChatTurn, type RunTurn, type JobEdit, runAll, rerunJobs, mergeApproved, preflight, readLedger, stateDirOf, agyUsage, claudeRunUsage, claudeQuota, checkClaudeLimits, newTaskFolder, keepTask, clearDrafts, draftsRoot, tasksRoot, checkAgents, agyModels, groupModels, claudeProjects, agyProjects, listProjects, rememberProject, pinProject, readGoals, listTasks, isPlainFolder, plainFolderFiles, setUpFolder, type Plan, type EngineEvent, type AgentSettings, type GoalNote, type Owner } from '@orchestrator/engine';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const wrap = async <T>(f: () => Promise<T>): Promise<Result<T>> => {
@@ -249,11 +249,53 @@ export function registerEngine(): void {
     n.show();
   };
 
+  /** To whichever window is open: on a Mac the first one can be closed and a new one opened while a run goes on. */
+  const send = (channel: string, id: string, v: object) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send(channel, { key: id, ...v }));
+
+  // The chat of each run: what was said is saved with the run, the rest only matters while the app is open.
+  type Waiting = { asking: { text: string; job?: string; since: number } | null; failed: { text: string; job?: string; error: string } | null };
+  const chats = new Map<string, Waiting>();
+  const chatOf = (dir: string, run: unknown) => ({ asking: null, failed: null, ...chats.get(runKey(dir, run)), turns: readChat(key(dir), planFor(dir, run)) });
+  const chatNow = (dir: string, run: unknown, now: Partial<Waiting>) => {
+    const id = runKey(dir, run);
+    chats.set(id, { asking: chats.get(id)?.asking ?? null, failed: null, ...now });
+    send('chat:update', id, { chat: chatOf(dir, run) });
+  };
+  const changeTurn = (job: string, text: string): RunTurn => ({ who: 'you', text, job, change: true });
+  const messageFrom = (v: unknown) => String(v ?? '').trim().slice(0, 4000);
+  ipcMain.handle('chat:read', (_e, dir: string, run: string) => (plans.has(runKey(dir, run)) ? chatOf(dir, run) : { turns: [], asking: null, failed: null }));
+  ipcMain.handle('chat:stop', (_e, dir: string, run: string) => stops.get(`${runKey(dir, run)}\nchat`)?.abort());
+  // A question starts a read-only agent of its own, so it is fine while the run is going. One at a time in each run.
+  ipcMain.handle('chat:ask', async (_e, dir: string, run: string, message: unknown, job: unknown, agents: unknown) => {
+    const plan = planFor(dir, run);
+    const id = runKey(dir, run);
+    const q = { text: messageFrom(message), ...(typeof job === 'string' && { job }) };
+    if (chats.get(id)?.asking) return;
+    chatNow(dir, run, { asking: { ...q, since: Date.now() } });
+    await stoppable(`${id}\nchat`, (signal) =>
+      askAbout(key(dir), plan, q, { agents: agentsFrom(agents), signal }).then(
+        () => chatNow(dir, run, { asking: null }),
+        (e: Error) => chatNow(dir, run, { asking: null, failed: { ...q, error: signal.aborted ? '' : e.message } }),
+      ),
+    );
+  });
+  // A change to a job of a run that is going. The run picks it up by itself.
+  ipcMain.handle('run:change', (_e, dir: string, run: string, id: string, message: unknown) =>
+    wrap(async () => {
+      const plan = planFor(dir, run);
+      if (running.get(key(dir)) !== runKey(dir, run)) throw new Error('The run has just ended. Send it again.');
+      const text = messageFrom(message);
+      askChange(key(dir), plan, String(id), text);
+      addToChat(key(dir), plan, changeTurn(String(id), text));
+      send('plan:update', runKey(dir, run), { plan });
+      chatNow(dir, run, {});
+      return plan;
+    }),
+  );
+
   // Start the approved plan, or run some of its jobs again.
   const runWith = (dir: string, run: string, agents: unknown, go: (plan: Plan, opts: Parameters<typeof runAll>[2]) => Promise<Plan>) => {
     const id = runKey(dir, run);
-    // To whichever window is open: on a Mac the first one can be closed and a new one opened while a run goes on.
-    const send = (channel: string, v: object) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send(channel, { key: id, ...v }));
     return wrap(async () => {
       const plan = planFor(dir, run);
       if (running.has(key(dir))) throw new Error('Another run in this project is still going. Start this one when it is done.');
@@ -262,29 +304,42 @@ export function registerEngine(): void {
         signal,
         agents: agentsFrom(agents),
         onEvent: (event: EngineEvent) => {
-          send('engine:event', { event });
-          if (event.type === 'status' || event.type === 'together') send('plan:update', { plan });
+          send('engine:event', id, { event });
+          if (event.type === 'status' || event.type === 'together') send('plan:update', id, { plan });
           if (event.type === 'held') tell(event.reason, plan);
         },
-        approveMergeBetweenWaves: (ids) =>
+        approveMergeBetweenWaves: (ids, withdrawn) =>
           new Promise<boolean>((resolve) => {
             const gate = ++gateId;
             gates.set(gate, { key: id, ids, answer: resolve });
             signal.addEventListener('abort', () => (gates.delete(gate), resolve(false)));
-            send('gate:between', { gate: { id: gate, ids } });
+            withdrawn.addEventListener('abort', () => (gates.delete(gate), send('gate:between', id, { gate: null }), resolve(false)));
+            send('gate:between', id, { gate: { id: gate, ids } });
             tell('Cadre is waiting for you to merge', plan);
           }),
       })).finally(() => {
         running.delete(key(dir));
-        send('run:end', { plan }); // a window that was reloaded or reopened isn't waiting for this call's answer
+        send('run:end', id, { plan }); // a window that was reloaded or reopened isn't waiting for this call's answer
         tell('The run is ready to review', plan);
       });
     });
   };
   ipcMain.handle('run:start', (_e, dir: string, run: string, agents: unknown) => runWith(dir, run, agents, (plan, opts) => runAll(dir, plan, opts)));
-  ipcMain.handle('run:again', (_e, dir: string, run: string, ids: unknown, owner: unknown, agents: unknown) =>
-    runWith(dir, run, agents, (plan, opts) => rerunJobs(dir, plan, { ids: Array.isArray(ids) ? ids.map(String) : [], owner: owner ? ownerFrom(owner) : undefined }, opts)),
-  );
+  ipcMain.handle('run:again', (_e, dir: string, run: string, ids: unknown, owner: unknown, agents: unknown, message: unknown) => {
+    const which = { ids: Array.isArray(ids) ? ids.map(String) : [], owner: owner ? ownerFrom(owner) : undefined, message: message === undefined ? undefined : messageFrom(message) };
+    return runWith(dir, run, agents, async (plan, opts) => {
+      const { message } = which;
+      if (message !== undefined) {
+        await preflight(dir).catch((e) => {
+          chatNow(dir, run, { failed: { text: message, job: which.ids[0], error: '' } }); // the page shows the error
+          throw e;
+        });
+        addToChat(key(dir), plan, ...which.ids.map((id) => changeTurn(id, message)));
+        chatNow(dir, run, {});
+      }
+      return rerunJobs(dir, plan, which, opts);
+    });
+  });
   // Give a job that is on hold to the other agent while the run is going.
   ipcMain.handle('run:hand-over', (_e, dir: string, run: string, id: string, owner: string) => wrap(() => handOver(key(dir), planFor(dir, run), String(id), ownerFrom(owner))));
 

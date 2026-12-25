@@ -195,7 +195,7 @@ export function App() {
   // ---- What can be done with the run on screen
 
   /** Start the plan, or some of its jobs again. The page follows along by its events. */
-  async function go(p: Page, ids?: string[], owner?: Owner) {
+  async function go(p: Page, ids?: string[], owner?: Owner, message?: string) {
     if (!p.repo || !p.plan?.run) return;
     dispatch({ type: 'start', key: p.key });
     // Someone asking for one more fix keeps reading the review. Anything else is a run to watch.
@@ -211,9 +211,16 @@ export function App() {
       dispatch({ type: 'drop', key: was });
       if (at.current === was) show(p.key);
     }
-    const r = await (ids ? api.runAgain(p.repo!, p.plan!.run!, ids, owner ?? null, agents) : api.startRun(p.repo!, p.plan!.run!, agents));
+    const r = await (ids ? api.runAgain(p.repo!, p.plan!.run!, ids, owner ?? null, agents, message) : api.startRun(p.repo!, p.plan!.run!, agents));
     dispatch({ type: 'end', key: p.key, plan: r.ok ? r.value : undefined, error: r.ok ? '' : r.error });
     relist();
+  }
+
+  /** Change a job as the user asks: inside the run that is going, or as a new round. Answers what went wrong. */
+  async function change(p: Page, id: string, message: string): Promise<string | void> {
+    if (p.stage !== 'running') return void go(p, [id], undefined, message); // the page follows it, and shows its error
+    const r = await api.askChange(p.repo!, p.plan!.run!, id, message);
+    if (!r.ok) return r.error;
   }
 
   /** Give held jobs to the other agent: into the run that is going, or as a new round. */
@@ -402,6 +409,8 @@ export function App() {
                       usage={usage}
                       view={boardView}
                       setView={setBoardView}
+                      agents={agents}
+                      onChange={(id, text) => change(page, id, text)}
                       onGive={(ids, owner) => give(page, ids, owner)}
                       onGate={(yes) => {
                         api.answerGate(page.gate!.id, yes);
@@ -420,6 +429,8 @@ export function App() {
                       picked={picked}
                       first={firstTab}
                       setPicked={setPicked}
+                      agents={agents}
+                      onChange={(id, text) => change(page, id, text)}
                       onMerge={(ids) => merge(page, ids)}
                       onAgain={(ids, owner) => go(page, ids, owner)}
                       onBackToRun={() => dispatch({ type: 'set', key: page.key, to: { view: 'run' } })}

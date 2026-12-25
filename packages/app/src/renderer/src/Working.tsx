@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 const WORDS = {
   planning: ['Plotting', 'Sketching', 'Scheming', 'Mapping', 'Untangling', 'Divvying', 'Brewing', 'Noodling'],
+  answering: ['Reading', 'Checking', 'Thinking'],
 };
 
 /** Time since `start`, counting up every second. */

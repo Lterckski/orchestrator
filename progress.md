@@ -69,6 +69,11 @@
 - A list of the project's files is beside the changes: new, changed and deleted ones are marked, folders with changes are open. A changed file goes to its changes, any other one opens to read. Engine: `jobFiles` (replaces `jobDiff`), `jobFile`.
 - Tested with fake agents only.
 
+## 2026-12-25 (chat on Run and Review)
+- A message box at the bottom of Run and Review. "Question" is answered on the side by a read-only agent while the jobs go on (also with `/btw` in front). "Change" goes to one job: before it starts, after what its agent is doing now, or as one more round on finished work, and it is reviewed again. The chat is saved with the run (`chat.json`) and says what became of each change.
+- Asking for a change while Cadre waits for a yes between waves takes that question back until the change is made. A merged job can only be asked about.
+- Engine: `askAbout`, `askChange`, `readChat`, `rerunJobs` with a `message`. Every question or change is an extra agent run. Tested with fake agents only.
+
 ## 2026-12-25 (clearer plan screen)
 - Plan and Run board: each wave is a numbered step on a line, with its jobs in one block. On the plan, a diamond between waves says where the person checks and merges. An agent without a job in a wave shows "No job in this wave" instead of a blank space.
 - Approve and start and Discard sit in the bar at the bottom, beside "Ask for a change to the plan", so they stay in view while the plan scrolls. 72 app tests with fake agents.
