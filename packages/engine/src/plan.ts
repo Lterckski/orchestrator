@@ -20,7 +20,7 @@ export interface Subtask {
   asks?: { text: string; done?: boolean }[];
   /** The last fixes: what the check of all jobs together found, fixed on top of all of them. Cadre adds this job by itself. */
   last?: boolean;
-  /** The commit the last fixes started from: all the jobs combined. Other jobs start from the plan's base. */
+  /** The commit this job started from, when that holds work that isn't merged yet: the jobs it builds on. Other jobs start from the plan's base. */
   from?: string;
   /** Another fix or review of work that was already reviewed. If it is cut off, the job goes back to reviewed and to this owner. */
   fixing?: Owner;
@@ -95,7 +95,7 @@ export function validatePlan(raw: unknown, at: { base: string; baseSha: string; 
 }
 
 /** Whether one job waits for another, directly or through others. */
-function waitsFor(subtasks: Subtask[], from: string, to: string, seen = new Set<string>()): boolean {
+export function waitsFor(subtasks: Subtask[], from: string, to: string, seen = new Set<string>()): boolean {
   if (seen.has(from)) return false;
   seen.add(from);
   const s = subtasks.find((x) => x.id === from);
@@ -126,7 +126,7 @@ export function clashes(subtasks: Subtask[]): string[] {
   return errors;
 }
 
-/** Jobs grouped by when they can start: the first wave waits for nothing, the next one for merges from the waves before it. */
+/** Jobs grouped by when they can start: the first wave waits for nothing, the next one for reviewed work from the waves before it. */
 export function waves<T extends Pick<Subtask, 'id' | 'dependsOn'>>(subtasks: T[]): T[][] {
   const out: T[][] = [];
   const placed = new Set<string>();
@@ -155,10 +155,10 @@ export function runStatus(plan: Plan): RunStatus {
 /** Where a job's own changes start. */
 export const startOf = (plan: Plan, s: Subtask) => s.from ?? plan.base;
 
-/** Subtasks that can start now: planned, with every dependency merged. One more round on finished work waits for nothing. */
+/** Subtasks that can start now: planned, with every dependency reviewed or merged. One more round on finished work waits for nothing. */
 export function nextWave(plan: Plan): Subtask[] {
-  const merged = new Set(plan.subtasks.filter((s) => s.status === 'merged').map((s) => s.id));
-  return plan.subtasks.filter((s) => s.status === 'planned' && (!!s.fixing || s.dependsOn.every((d) => merged.has(d))));
+  const finished = new Set(plan.subtasks.filter((s) => s.status === 'reviewed' || s.status === 'merged').map((s) => s.id));
+  return plan.subtasks.filter((s) => s.status === 'planned' && (!!s.fixing || s.dependsOn.every((d) => finished.has(d))));
 }
 
 const cell = (t: string) => t.replace(/\|/g, '\\|');

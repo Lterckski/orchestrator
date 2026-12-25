@@ -4,7 +4,7 @@ import { runAgy } from './agy.js';
 import { runClaude } from './claude.js';
 import { runShell } from './proc.js';
 import { addWorktree, commitAll, diffAgainst, discardWorktree, merge, preflight, removeWorktree, stateDirOf, tracksStateDir, worktreeOf } from './git.js';
-import { AGENT_NAMES, newAsks, nextWave, renderPlanMd, runStatus, startOf, validatePlan, type Owner, type Plan, type RunStatus, type Subtask, type Together } from './plan.js';
+import { AGENT_NAMES, newAsks, nextWave, renderPlanMd, runStatus, startOf, validatePlan, waves, type Owner, type Plan, type RunStatus, type Subtask, type Together } from './plan.js';
 import { REFUSED_BEFORE, extractJson, fixBrief, lastBrief, parseTogether, parseVerdict, planPrompt, reviewPrompt, taskBrief, togetherPrompt, type ChatTurn } from './prompts.js';
 import { TRY_FILE, describeLooks, parseTryIt, type LookAt, type TryIt } from './look.js';
 import { whatToOpen } from './preview.js';
@@ -30,11 +30,6 @@ export interface EngineOptions {
   /** Model and effort per agent, as the user picked them. */
   agents?: Partial<Record<Owner, AgentSettings>>;
   onEvent?: (e: EngineEvent) => void;
-  /**
-   * Asked before merging finished subtasks that a later wave needs. Return false to stop there.
-   * `withdrawn` aborts when the question no longer holds, because the user asked for a change first. It is asked again after that.
-   */
-  approveMergeBetweenWaves?: (ids: string[], withdrawn: AbortSignal) => Promise<boolean>;
   /** Opens the finished pages in a browser for the final check. Without it, the checker only reads the code. */
   look?: LookAt;
   /** Aborting it stops planning, or every job of a run. Unfinished jobs go on hold; finished ones stay ready to merge. */
@@ -225,6 +220,7 @@ async function startOver(repo: string, plan: Plan, s: Subtask): Promise<void> {
   await discardWorktree(repo, jobRef(plan, s.id));
   for (const f of [`reviews/${s.id}.md`, `reviews/${s.id}.before.md`, `handoffs/${s.id}.md`, `handoffs/${s.id}.try.json`]) rmSync(join(runDirOf(repo, plan), f), { force: true });
   delete s.note;
+  delete s.from;
   s.status = 'planned';
 }
 
@@ -237,7 +233,7 @@ function readSteps(worktree: string): Step[] {
   }
 }
 
-/** Run every wave of an approved plan: jobs in parallel, then cross-review, one fix round. Never merges into the base without asking. */
+/** Run every wave of an approved plan: jobs in parallel, then cross-review, one fix round. A later job starts on top of the reviewed work it needs. Merges nothing: that is mergeApproved, after the user's yes. */
 export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}): Promise<Plan> {
   const { repo } = await preflight(dir);
   const state = stateFiles(repo);
@@ -332,6 +328,7 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     if (s.fixing) return fixAgain(s);
     if (capped[s.owner]) return setStatus(s, 'held', `${AGENT_NAMES[s.owner]} usage limit`);
     const wt = await addWorktree(repo, jobRef(plan, s.id), plan.base);
+    for (const d of plan.subtasks) if (d.status !== 'merged' && s.dependsOn.includes(d.id)) s.from = await merge(wt, jobRef(plan, d.id), `Start from ${d.id}`);
     const asks = newAsks(s); // the ones in the brief: more can come in while the agent works
     const built = await build(s, wt, taskBrief(s, wt, plan));
     if (!built) return;
@@ -542,7 +539,6 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
 
   delete plan.together;
   const started = Date.now();
-  let waited = 0;
   const going = new Map<string, Promise<void>>();
   const start = (s: Subtask) =>
     runOne(s)
@@ -564,37 +560,19 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
       const last = plan.subtasks.find((s) => s.last && s.status !== 'merged' && !going.has(s.id));
       if (last && plan.subtasks.some((s) => !s.last && s.status === 'planned')) await dropLast(last);
       for (const s of nextWave(plan)) if (!going.has(s.id)) going.set(s.id, start(s));
-      if (going.size) {
-        // Look again twice a second: the user may have handed a held job over (handOver) or asked for a change (askChange).
-        await Promise.race([...going.values(), new Promise((r) => setTimeout(r, 500))]);
-        continue;
-      }
-      // Later subtasks wait for reviewed work they depend on. That work must be merged first, with the user's yes.
-      const needed = plan.subtasks.filter(
-        (s) => s.status === 'reviewed' && plan.subtasks.some((t) => t.status === 'planned' && t.dependsOn.includes(s.id)),
-      );
-      if (!needed.length || !opts.approveMergeBetweenWaves) break;
-      const asked = Date.now();
-      const withdrawn = new AbortController();
-      const look = setInterval(() => wanted().length && withdrawn.abort(), 200);
-      const yes = await Promise.race([
-        opts.approveMergeBetweenWaves(needed.map((s) => s.id), withdrawn.signal),
-        new Promise<boolean>((r) => withdrawn.signal.addEventListener('abort', () => r(false))),
-      ]).finally(() => clearInterval(look));
-      waited += Date.now() - asked;
-      if (wanted().length && !opts.signal?.aborted) continue; // never merge work the user wants changed first
-      if (!yes) break;
-      await mergeApproved(repo, plan, needed.map((s) => s.id));
+      if (!going.size) break;
+      // Look again twice a second: the user may have handed a held job over (handOver) or asked for a change (askChange).
+      await Promise.race([...going.values(), new Promise((r) => setTimeout(r, 500))]);
     }
     await Promise.all(going.values());
-    // Anything still planned can't start (its dependency failed, was held or wasn't merged).
+    // Anything still planned can't start (its dependency failed or was held).
     for (const s of plan.subtasks) if (s.status === 'planned') setStatus(s, 'held', opts.signal?.aborted ? 'stopped before it started' : 'waiting on an earlier subtask');
     await checkTogether();
   };
   do await goOn();
   while (wanted().length && !opts.signal?.aborted); // asked for during the check of all jobs together
   for (const s of wanted()) if (dropNewAsks(s)) emit({ type: 'message', text: `The change you asked for on “${s.title}” was not made, because the run was stopped.` });
-  plan.tookMs = (plan.tookMs ?? 0) + Date.now() - started - waited;
+  plan.tookMs = (plan.tookMs ?? 0) + Date.now() - started;
   savePlan(repo, plan);
   return plan;
 }
@@ -624,15 +602,18 @@ export async function rerunJobs(dir: string, plan: Plan, which: { ids: string[];
   return runAll(repo, plan, opts);
 }
 
-/** Gate 2: merge the subtasks the user approved, in plan order. Stops at the first conflict. Never pushes. */
+/** Gate 2: merge the subtasks the user approved, each after the ones it builds on. Stops at the first conflict. Never pushes. */
 export async function mergeApproved(dir: string, plan: Plan, ids: string[]): Promise<void> {
   const { repo, base } = await preflight(dir);
   if (base !== plan.base) throw new Error(`This run started from ${plan.base}, but the project is on ${base} now. Switch to ${plan.base} to merge it.`);
-  const under = plan.subtasks.filter((s) => s.last && s.status === 'reviewed' && ids.includes(s.id)).flatMap((s) => s.dependsOn);
-  const without = plan.subtasks.find((s) => under.includes(s.id) && s.status !== 'merged' && !ids.includes(s.id));
-  if (without) throw new Error(`The last fixes are made on top of the other jobs, so they can't be merged without “${without.title}”. Tick that job too, or untick the fixes.`);
-  for (const s of plan.subtasks) {
-    if (!ids.includes(s.id) || s.status !== 'reviewed') continue;
+  const chosen = plan.subtasks.filter((s) => s.status === 'reviewed' && ids.includes(s.id));
+  for (const s of chosen) {
+    // Its branch holds the work it started from, so merging it would bring that in unasked.
+    const under = plan.subtasks.find((d) => s.dependsOn.includes(d.id) && d.status !== 'merged' && !chosen.includes(d));
+    if (under) throw new Error(`“${s.title}” builds on “${under.title}”, so it can't be merged without it. Tick that job too, or untick this one.`);
+  }
+  for (const s of waves(plan.subtasks).flat()) {
+    if (!chosen.includes(s)) continue;
     s.commit = await merge(repo, jobRef(plan, s.id), `Merge ${s.id}: ${s.title}`);
     await removeWorktree(repo, jobRef(plan, s.id));
     s.status = 'merged';

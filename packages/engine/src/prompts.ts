@@ -1,4 +1,4 @@
-import { AGENT_NAMES, type Owner, type Plan, type Subtask } from './plan.js';
+import { AGENT_NAMES, waitsFor, type Owner, type Plan, type Subtask } from './plan.js';
 import { TRY_FILE } from './look.js';
 import { STEPS_FILE } from './progress.js';
 import { READ_ONLY } from './types.js';
@@ -66,7 +66,7 @@ function around(s: Subtask, plan: Plan): string {
 <goal>
 ${plan.goal}
 </goal>
-${others.length ? `Other agents do the other parts:\n${others.map((o) => `- ${o.id}: ${o.title} (${o.files.join(', ') || 'files not listed'}). ${o.status === 'merged' || (s.last && s.dependsOn.includes(o.id)) ? 'Done, its files are in this folder.' : 'Not in this folder.'}`).join('\n')}\n` : ''}`;
+${others.length ? `Other agents do the other parts:\n${others.map((o) => `- ${o.id}: ${o.title} (${o.files.join(', ') || 'files not listed'}). ${o.status === 'merged' || waitsFor(plan.subtasks, s.id, o.id) ? 'Done, its files are in this folder.' : 'Not in this folder.'}`).join('\n')}\n` : ''}`;
 }
 
 /** What the finished work has to live up to, from the approved plan. */

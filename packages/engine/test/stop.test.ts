@@ -33,8 +33,8 @@ describe('stopping', () => {
     expect(existsSync(join(bins, 'claude.done'))).toBe(false);
 
     rmSync(join(bins, 'claude.delay'));
-    await resumeHeld(repo, plan, { ...opts, approveMergeBetweenWaves: async () => true });
-    expect(plan.subtasks.map((s) => s.status)).toEqual(['merged', 'reviewed', 'reviewed']);
+    await resumeHeld(repo, plan, opts);
+    expect(plan.subtasks.map((s) => s.status)).toEqual(['reviewed', 'reviewed', 'reviewed']);
   }, 15_000);
 
   it('stops a done-check that is running', async () => {

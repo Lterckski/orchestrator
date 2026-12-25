@@ -33,7 +33,6 @@ describe('asking for a change', () => {
     const events: EngineEvent[] = [];
     await runAll(repo, plan, {
       ...opts,
-      approveMergeBetweenWaves: async () => true,
       onEvent: (e) => {
         events.push(e);
         if (e.type === 'agent-start' && e.id === 't1' && e.kind === 'task') {
@@ -46,25 +45,6 @@ describe('asking for a change', () => {
     expect(starts(events, 't3')).toEqual(['task', 'review']);
     expect(readFileSync(join(runDirOf(repo, plan), 'tasks/t3.md'), 'utf8')).toContain('- in French');
     expect(plan.subtasks.flatMap((s) => s.asks ?? []).every((a) => a.done)).toBe(true);
-  }, 20_000);
-
-  it('takes back the question between waves, and asks it again with the change in it', async () => {
-    const { repo, opts } = setup([two[0], { ...two[1], dependsOn: ['t1'] }]);
-    const plan = await makePlan(repo, 'g', opts);
-    let asked = 0;
-    let withdrawn = false;
-    await runAll(repo, plan, {
-      ...opts,
-      approveMergeBetweenWaves: (_ids, gone) => {
-        if (++asked > 1) return Promise.resolve(true);
-        gone.addEventListener('abort', () => (withdrawn = true));
-        askChange(repo, plan, 't1', 'one more line');
-        return new Promise(() => {}); // the user hasn't answered
-      },
-    });
-    expect([asked, withdrawn]).toEqual([2, true]);
-    expect(count(join(repo, 't1.txt'), 'claude')).toBe(2); // merged with the change
-    expect(plan.subtasks.map((s) => s.status)).toEqual(['merged', 'reviewed']);
   }, 20_000);
 
   it('is made when it comes in during the check of all jobs together', async () => {
