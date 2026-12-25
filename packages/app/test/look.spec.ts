@@ -6,7 +6,7 @@ import { setup, two } from '../../engine/test/agents';
 import { tempDir } from '../../engine/test/fakes';
 
 test('the final checker gets pictures of the page in use, and what it finds is fixed before Review asks for a merge', async () => {
-  const s = setup(two);
+  const s = setup([{ ...two[0], good: ['Pressing + shows a + on the display'] }, two[1]]);
   // Shows the number, but not the operator: the fault of the first real calculator.
   writeFileSync(join(s.repo, 'index.html'), `<body style="background:#fff"><output id=d>0</output><button id=seven style="width:80px;height:80px;background:#f00">7</button><input id=name>
     <script>seven.onclick = () => (d.textContent = 'seven'); onkeydown = (e) => { if (e.target === document.body && e.key === '+') { d.textContent = 'plus'; boom(); } }; alert('hi');</script>`);
@@ -25,6 +25,8 @@ test('the final checker gets pictures of the page in use, and what it finds is f
   await page.getByRole('menuitem', { name: 'Choose project folder' }).click();
   await page.getByLabel('Your goal').fill('add two files');
   await page.getByRole('button', { name: 'Plan it' }).click();
+  await page.getByText('What good looks like').click();
+  await expect(page.getByTestId('job-t1')).toContainText('Pressing + shows a + on the display');
   await page.getByRole('button', { name: 'Approve and start' }).click();
   await expect(page.getByRole('heading', { name: '3 ready to merge' })).toBeVisible({ timeout: 25_000 });
   await expect(page.getByTestId('review-t3')).toContainText('Fix what the final check found');
