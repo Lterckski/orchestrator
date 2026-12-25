@@ -4,11 +4,11 @@ import type { JobEdit, SideGoal } from '../../preload/index';
 import { nameOf } from './agents';
 import { DoneScreen } from './DoneScreen';
 import { Home, StopPlanning, loadChoices, type AgentChoices } from './Home';
-import { finished } from './jobs';
+import { early, finished } from './jobs';
 import { Meters, useUsage } from './Meters';
 import { emptyDraft, newPage, pageFrom, pagesReducer, type Draft, type Page, type View } from './pages';
 import { PlanScreen, type PlanActions } from './PlanScreen';
-import { ReviewScreen } from './ReviewScreen';
+import { ReviewScreen, type Tab } from './ReviewScreen';
 import { RunScreen, type BoardView } from './RunScreen';
 import { Setup } from './Setup';
 import { SideIcon, Sidebar } from './Sidebar';
@@ -32,6 +32,7 @@ export function App() {
   const setCurrent = (key: string | null) => ((at.current = key), setCurrentState(key));
   const page = current ? pages[current] : undefined;
   const [picked, setPicked] = useState<string | null>(null);
+  const [firstTab, setFirstTab] = useState<Tab>('changes');
 
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [repoError, setRepoError] = useState('');
@@ -100,6 +101,7 @@ export function App() {
   const show = (key: string, view?: View) => {
     if (view) dispatch({ type: 'set', key, to: { view } });
     setPicked(null);
+    setFirstTab('changes');
     setQuestion(null);
     setCurrent(key);
   };
@@ -284,7 +286,7 @@ export function App() {
     if (v === 'plan') return true;
     if (page.stage === 'plan') return false;
     if (v === 'done') return page.stage === 'finished' && run.subtasks.some((s) => s.status === 'merged');
-    return v === 'run' || run.subtasks.some((s) => finished(s)) || page.stage === 'finished';
+    return v === 'run' || run.subtasks.some((s) => finished(s) || early(s, page.desks)) || page.stage === 'finished';
   };
 
   return (
@@ -394,7 +396,7 @@ export function App() {
                         api.answerGate(page.gate!.id, yes);
                         dispatch({ type: 'set', key: page.key, to: { gate: null } });
                       }}
-                      onLook={(id) => (setPicked(id), dispatch({ type: 'set', key: page.key, to: { view: 'review' } }))}
+                      onLook={(id, tab = 'changes') => (setPicked(id), setFirstTab(tab), dispatch({ type: 'set', key: page.key, to: { view: 'review' } }))}
                     />
                   )}
                   {page.view === 'review' && (
@@ -405,6 +407,7 @@ export function App() {
                       repo={page.repo}
                       usage={usage}
                       picked={picked}
+                      first={firstTab}
                       setPicked={setPicked}
                       onMerge={(ids) => merge(page, ids)}
                       onAgain={(ids, owner) => go(page, ids, owner)}

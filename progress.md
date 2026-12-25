@@ -34,6 +34,9 @@
 - Engine: `waves`, `runStatus`, `rerunJobs`, `handOver`, `jobDiff`, `editJob`, `addJob`, `removeJob`, `discardPlan`, `pushCommand`. 155 engine tests, 55 app tests with fake agents. Not yet tried with the real `claude` and `agy`.
 - Left out of this round: clean-up beyond Discard, saved chats, light theme.
 
+## 2026-12-25
+- Office view: both agent cards keep one height and the jobs under them start on one line, however long the titles are.
+- An agent with nothing left to do has a "View its work" button. It lists the jobs and reviews it finished, and each one opens in the Review screen. A job's changes can be read as soon as it is built, before its review is in. After the window is reloaded, the list only holds what finished since.
 ## 2026-12-25 (open issues)
 - #21: chatting without a project folder makes no task folder. The chat and the plan live in `~/.orchestrator/drafts/`; approving the plan makes `~/Orchestrator/tasks/<goal>` and moves the plan there. A discarded plan's draft is deleted, and drafts of chats without a plan are cleared at the next start once they are a day old.
 - #19: the fake agents read the task id without a pipe and fail when there is none, instead of writing a file named `.txt`.

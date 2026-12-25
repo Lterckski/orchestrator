@@ -2,19 +2,22 @@ import { useState } from 'react';
 import type { FileDiff, Owner, Plan, Subtask } from '@orchestrator/engine';
 import type { Usage } from '../../preload/index';
 import { nameOf, otherOf, teamOf } from './agents';
-import { finished, passed, plural, reviewOf, sayJob, waves, whyNot } from './jobs';
+import type { Desks } from './desks';
+import { early, finished, onNow, passed, plural, reviewOf, sayJob, waves, whyNot } from './jobs';
 import type { Page } from './pages';
 import { OutBanner, withoutVerdict } from './RunScreen';
 import { Prose, Segments } from './Ui';
 import { useJob } from './useJob';
 
-type Tab = 'changes' | 'review' | 'handoff';
+export type Tab = 'changes' | 'review' | 'handoff';
 type Props = {
   page: Page;
   plan: Plan;
   repo: string;
   usage: Usage | null;
   picked: string | null;
+  /** What to open first. */
+  first: Tab;
   setPicked: (id: string) => void;
   onMerge: (ids: string[]) => Promise<void>;
   onAgain: (ids: string[], owner?: Owner) => void;
@@ -24,16 +27,17 @@ type Props = {
 };
 
 /** Gate 2, and the closer look at a wave in the middle of a run. Nothing merges without the button at the bottom. */
-export function ReviewScreen({ page, plan, repo, usage, picked, setPicked, onMerge, onAgain, onBackToRun, onLater, onPlanAgain }: Props) {
+export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked, onMerge, onAgain, onBackToRun, onLater, onPlanAgain }: Props) {
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
-  const [tab, setTab] = useState<Tab>('changes');
+  const [tab, setTab] = useState<Tab>(first);
   const [merging, setMerging] = useState(false);
   const live = page.stage === 'running';
 
   const merged = plan.subtasks.filter((s) => s.status === 'merged');
   // Between waves only the jobs in question are listed. Merged jobs leave the list, unless there is nothing else to show.
   const left = plan.subtasks.filter((s) => (page.gate ? page.gate.ids.includes(s.id) : s.status !== 'merged'));
-  const jobs = left.length ? left : merged;
+  // The picked one stays listed too: a done agent's job can be opened after its merge.
+  const jobs = left.length ? [...left, ...plan.subtasks.filter((s) => s.id === picked && !left.includes(s))] : merged;
   const cur = jobs.find((s) => s.id === picked) ?? jobs[0];
   const ticked = (s: Subtask) => s.status === 'reviewed' && (ticks[s.id] ?? passed(s));
   const chosen = jobs.filter(ticked);
@@ -77,7 +81,7 @@ export function ReviewScreen({ page, plan, repo, usage, picked, setPicked, onMer
             </button>
           )}
         </div>
-        {cur && <JobDetail key={cur.id} repo={repo} plan={plan} s={cur} usage={usage} tab={tab} setTab={setTab} onAgain={live ? null : onAgain} />}
+        {cur && <JobDetail key={cur.id} repo={repo} plan={plan} s={cur} desks={page.desks} usage={usage} tab={tab} setTab={setTab} onAgain={live ? null : onAgain} />}
       </div>
       <footer className="review-foot">
         <span className="faint grow">{page.isTask ? 'Saves on this Mac only.' : 'Merges on this Mac only. Cadre never pushes.'}</span>
@@ -111,8 +115,10 @@ export function ReviewScreen({ page, plan, repo, usage, picked, setPicked, onMer
   );
 }
 
-function JobDetail({ repo, plan, s, usage, tab, setTab, onAgain }: { repo: string; plan: Plan; s: Subtask; usage: Usage | null; tab: Tab; setTab: (t: Tab) => void; onAgain: Props['onAgain'] | null }) {
-  const work = useJob(repo, plan.run ?? '', s);
+function JobDetail({ repo, plan, s, desks, usage, tab, setTab, onAgain }: { repo: string; plan: Plan; s: Subtask; desks: Desks; usage: Usage | null; tab: Tab; setTab: (t: Tab) => void; onAgain: Props['onAgain'] | null }) {
+  const now = onNow(desks, s.id);
+  const work = useJob(repo, plan.run ?? '', s, now?.kind);
+  const show = finished(s) || (early(s, desks) && (!work || work.files.length > 0));
   const r = reviewOf(s);
   const other = otherOf(s.owner);
   const actions: { name: string; owner?: Owner }[] = [];
@@ -139,7 +145,7 @@ function JobDetail({ repo, plan, s, usage, tab, setTab, onAgain }: { repo: strin
               </button>
             ))}
       </div>
-      {!finished(s) ? (
+      {!show ? (
         <p className="soft">{whyNot(s, plan, usage)}</p>
       ) : (
         <>
@@ -158,7 +164,7 @@ function JobDetail({ repo, plan, s, usage, tab, setTab, onAgain }: { repo: strin
           ) : tab === 'changes' ? (
             work.files.length ? work.files.map((f) => <DiffCard key={f.path} f={f} />) : <p className="soft">There are no changes to show.</p>
           ) : tab === 'review' ? (
-            <ReviewText s={s} plan={plan} review={work.review} before={work.before} />
+            <ReviewText s={s} plan={plan} desks={desks} review={work.review} before={work.before} />
           ) : work.handoff ? (
             <Prose text={work.handoff} />
           ) : (
@@ -170,9 +176,9 @@ function JobDetail({ repo, plan, s, usage, tab, setTab, onAgain }: { repo: strin
   );
 }
 
-function ReviewText({ s, plan, review, before }: { s: Subtask; plan: Plan; review: string; before: string }) {
+function ReviewText({ s, plan, desks, review, before }: { s: Subtask; plan: Plan; desks: Desks; review: string; before: string }) {
   const r = reviewOf(s);
-  const say = sayJob(s.status === 'merged' ? { ...s, status: 'reviewed' } : s, plan, { claude: { mood: 'idle', on: [], finished: 0, live: {} }, agy: { mood: 'idle', on: [], finished: 0, live: {} } }, null);
+  const say = sayJob(s.status === 'merged' ? { ...s, status: 'reviewed' } : s, plan, desks, null);
   return (
     <>
       <p className={`review-say ${say.tone}`}>
@@ -184,7 +190,7 @@ function ReviewText({ s, plan, review, before }: { s: Subtask; plan: Plan; revie
         </p>
       )}
       <Prose text={withoutVerdict(review)} />
-      {before && (
+      {before && before !== review && (
         <details className="before">
           <summary>The review before the last fix</summary>
           <Prose text={withoutVerdict(before)} />

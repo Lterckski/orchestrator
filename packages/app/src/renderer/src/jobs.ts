@@ -21,6 +21,9 @@ export const passed = (s: Subtask) => {
 export const finished = (s: Subtask) => s.status === 'reviewed' || s.status === 'merged';
 export const outOfUsage = (s: Subtask) => s.status === 'held' && /usage limit/.test(s.note ?? '');
 
+/** The job is built and its review is still going: there are changes to look at, but no result yet. */
+export const early = (s: Subtask, desks: Desks) => s.status === 'working' && desks[s.owner].did.includes(`${s.id} task`);
+
 /** The agent that is on this job right now, and what for. */
 export function onNow(desks: Desks, id: string): { by: Owner; kind: 'task' | 'review' | 'fix' } | null {
   for (const by of ['claude', 'agy'] as const)
@@ -82,7 +85,7 @@ export function whyNot(s: Subtask, plan: Plan, usage: Usage | null): string {
   if (s.note?.startsWith('waiting')) return `This job never started, because a job it builds on isn't merged: ${s.dependsOn.map((d) => plan.subtasks.find((x) => x.id === d)?.title ?? d).join(', ')}.`;
   if (s.status === 'held') return s.note?.includes('before it started') ? 'This job never started, because the run was stopped.' : 'The run was stopped before this job finished. Starting it again begins from scratch.';
   if (s.status === 'planned') return "This job hasn't started yet.";
-  return `${who} is on it. The changes show here once they are reviewed.`;
+  return `${who} is on it. The changes show here when the job is built.`;
 }
 
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
