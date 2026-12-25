@@ -63,3 +63,8 @@
 
 ## 2026-12-25 (usage shown as used)
 - The sidebar meters, the usage popup and the plan's low-usage warning say "% used" instead of "% left". The bars fill up as usage grows. The amber (80% used) and red (all used) points are the same as before.
+
+## 2026-12-25 (Review, live)
+- Review opens as soon as a run starts. The job that is open shows its agent's steps and current action, and its changes as they are written (read again every two seconds). While the other agent reviews or a fix is going, the same card says so above the tabs.
+- A list of the project's files is beside the changes: new, changed and deleted ones are marked, folders with changes are open. A changed file goes to its changes, any other one opens to read. Engine: `jobFiles` (replaces `jobDiff`), `jobFile`.
+- Tested with fake agents only.
