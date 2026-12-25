@@ -132,11 +132,30 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--text); f
 .scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 4px 24px 24px; }
 .dim { opacity: 0.5; pointer-events: none; }
 .top-left { position: absolute; top: 12px; left: 16px; z-index: 5; }
-.page-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; padding: 14px 24px; border-bottom: 1px solid var(--rule); }
-.page-title { flex: 1 1 260px; min-width: 0; }
-.page-title h1 { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
-.page-title h1.open { white-space: pre-wrap; overflow: auto; max-height: 30vh; overflow-wrap: anywhere; font-weight: 500; font-size: 14px; }
-.page-title p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Everything in the header starts at the left, so nothing is a screen's width away on a big monitor. */
+.page-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 24px 14px; border-bottom: 1px solid var(--rule); }
+.page-head-body { flex: 1; min-width: 0; display: grid; gap: 14px; }
+.page-title { min-width: 0; max-width: 680px; }
+.page-title h1 { font-size: 16px; line-height: 1.45; text-wrap: pretty; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.page-title h1.open { display: block; white-space: pre-wrap; overflow: auto; max-height: 40vh; font-weight: 500; }
+.page-meta { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.page-meta button { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.page-meta button[aria-expanded='true'] svg { transform: rotate(180deg); }
+.page-meta p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; }
+.stages { display: flex; align-items: center; margin-left: -8px; }
+.stages button { display: inline-flex; align-items: center; gap: 9px; min-height: 40px; padding: 5px 14px 5px 8px; border-radius: 20px; background: none; box-shadow: none; font-size: 14px; color: var(--text-2); }
+.stages button + button { margin-left: 32px; position: relative; }
+.stages button + button::before { content: ''; position: absolute; right: calc(100% + 4px); width: 24px; height: 2px; border-radius: 1px; background: var(--rule-strong); }
+.stages .past + button::before { background: var(--pass); }
+.stages button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.stages button:disabled { opacity: 1; color: var(--text-3); }
+.stages button[aria-pressed='true'] { background: #262c35; color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--rule-strong); }
+.stages .step { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-size: 13px; font-weight: 600; box-shadow: inset 0 0 0 2px var(--rule-strong); }
+.stages .past .step { color: var(--pass); box-shadow: inset 0 0 0 2px var(--pass); }
+.stages [aria-current] .step { box-shadow: inset 0 0 0 2px var(--text); }
+.stages [aria-pressed='true'] .step { background: var(--text); color: var(--ink); box-shadow: none; }
+.stages .past[aria-pressed='true'] .step { background: var(--pass); }
 .screen-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 18px 24px 14px; }
 .screen-head h2 { flex: 1 1 220px; font-size: 22px; letter-spacing: -0.015em; }
 
