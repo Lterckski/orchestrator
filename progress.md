@@ -73,3 +73,9 @@
 - A message box at the bottom of Run and Review. "Question" is answered on the side by a read-only agent while the jobs go on (also with `/btw` in front). "Change" goes to one job: before it starts, after what its agent is doing now, or as one more round on finished work, and it is reviewed again. The chat is saved with the run (`chat.json`) and says what became of each change.
 - Asking for a change while Cadre waits for a yes between waves takes that question back until the change is made. A merged job can only be asked about.
 - Engine: `askAbout`, `askChange`, `readChat`, `rerunJobs` with a `message`. Every question or change is an extra agent run. Tested with fake agents only.
+
+## 2026-12-25 (better results)
+- Plans say what good looks like for each job, in points a person can check ("What good looks like" on the plan cards). Briefs and reviews hold the work to them, one job owns a screen and its behaviour, and a check that only greps for words is no longer asked for.
+- The app opens the finished page out of sight, does the steps the job wrote down (`TRY_IT.json`), and gives the final checker a picture after each one, also at phone size. Projects with a dev server are not opened, because starting one needs a yes.
+- What the final check finds is fixed once and checked again before Review asks for a merge, also when it is in a job that was merged between waves. That costs up to two more agent runs, only when something is found.
+- Tested with fake agents only: 206 engine tests, 79 app tests. The browser step was also tried on the calculator from the real run, and its pictures show the missing operator.
