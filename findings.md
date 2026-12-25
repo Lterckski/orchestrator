@@ -41,3 +41,4 @@
 - The window can only use the clipboard if main allows the `clipboard-sanitized-write` permission. Without it `navigator.clipboard.writeText` fails, so a Copy button must wait for it before saying "Copied".
 - On a Mac the window can be closed and opened again while a run goes on, so main sends run events to every open window, and says itself when a run has ended. A window can't rely on the answer to the call that started it.
 - A done-check typed in the window runs as a shell command. Main asks about a new one in a native dialog, which nothing in the window can answer. Tests replace `dialog.showMessageBox`.
+- Two `git worktree add` commands at once in one repo can fail on macOS with `failed to read .git/worktrees/t1/commondir: Undefined error: 0` (4 of 1,026 tries with two, 57 of 1,658 with six; git 2.54). The job then failed before its agent started, leaving its branch behind. The engine now changes a repo's worktrees one at a time.
