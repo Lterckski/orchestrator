@@ -32,7 +32,8 @@ const api = {
   listSidebar: (): Promise<SidebarData> => ipcRenderer.invoke('sidebar:list'),
   importable: (): Promise<{ claude: ImportedProject[]; agy: ImportedProject[] }> => ipcRenderer.invoke('projects:imports'),
   pinProject: (path: string, pinned: boolean): Promise<void> => ipcRenderer.invoke('project:pin', path, pinned),
-  checkRepo: (dir: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('repo:check', dir),
+  /** Null when the folder isn't a git repo yet and the user said no to setting it up. */
+  checkRepo: (dir: string): Promise<Result<RepoInfo | null>> => ipcRenderer.invoke('repo:check', dir),
   openRun: (dir: string, run: string): Promise<Result<OpenedRun>> => ipcRenderer.invoke('run:open', dir, run),
   newTask: (goal: string): Promise<Result<RepoInfo>> => ipcRenderer.invoke('task:new', goal),
   /** Give an approved plan without a project its own task folder. The run has a new key and folder after this. */

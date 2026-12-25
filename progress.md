@@ -75,3 +75,8 @@
 
 ## 2026-12-25 (goal page header)
 - The goal takes at most two lines, 680px wide, with a "Show full goal" button when there is more. Plan, Run, Review and Done are now numbered steps on their own row, starting at the left with Stop next to them: ticked green when behind the goal, filled when on screen, ringed where the goal is while you look at another stage. Checked at 920 and 2200px wide with fake agents.
+
+## 2026-12-25 (plain folders)
+- Picking a folder that isn't a git repo asks "Set up … for Cadre?" in a Mac dialog. After a yes it becomes a git repo with its files in one commit; `.env`, key files and installed packages are left out through `.git/info/exclude`. After a no nothing changes. Cadre's own tasks folder, the home folder and a folder with other projects in it are explained instead of offered.
+- When a folder can't be used, the note under the goal box is no longer a red box, and says the goal can still be planned in a new task folder.
+- 186 engine tests, 74 app tests with fake agents, on Linux. Not yet tried on the Mac.

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { orchHome } from './claude.js';
@@ -33,6 +33,25 @@ export function slug(goal: string): string {
   return s || 'task';
 }
 
+/** Make a folder its own git repo, with one commit of what is in it. `leaveOut` are ignore patterns, kept in .git instead of in the user's files. */
+export async function startRepo(dir: string, message: string, leaveOut: string[] = []): Promise<void> {
+  const git = async (...args: string[]) => {
+    const r = await runProcess('git', args, { cwd: dir });
+    if (r.code !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr.trim()}`);
+  };
+  await git('init', '-q', '-b', 'main');
+  mkdirSync(join(dir, '.git', 'info'), { recursive: true });
+  appendFileSync(join(dir, '.git', 'info', 'exclude'), leaveOut.map((p) => p + '\n').join(''));
+  // Jobs commit here, so git needs a name and email. Use the user's own if they have one.
+  const email = await runProcess('git', ['config', 'user.email'], { cwd: dir });
+  if (email.code !== 0 || !email.stdout.trim()) {
+    await git('config', 'user.name', 'orchestrator');
+    await git('config', 'user.email', 'orchestrator@localhost');
+  }
+  await git('add', '-A');
+  await git('commit', '-q', '--allow-empty', '-m', message);
+}
+
 /**
  * A fresh folder for a task that has no project: its own git repo with one commit,
  * so the usual plan, worktrees, reviews and merge approval all work unchanged.
@@ -44,18 +63,6 @@ export async function newTaskFolder(goal: string, root = tasksRoot()): Promise<s
   for (let n = 2; existsSync(dir); n++) dir = join(root, `${base}-${n}`);
   mkdirSync(dir);
   writeFileSync(join(dir, 'README.md'), `# ${goal.trim()}\n\nMade by orchestrator for a task without a project.\n`);
-  const git = async (...args: string[]) => {
-    const r = await runProcess('git', args, { cwd: dir });
-    if (r.code !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr.trim()}`);
-  };
-  await git('init', '-q', '-b', 'main');
-  // Jobs commit here, so git needs a name and email. Use the user's own if they have one.
-  const email = await runProcess('git', ['config', 'user.email'], { cwd: dir });
-  if (email.code !== 0 || !email.stdout.trim()) {
-    await git('config', 'user.name', 'orchestrator');
-    await git('config', 'user.email', 'orchestrator@localhost');
-  }
-  await git('add', 'README.md');
-  await git('commit', '-q', '-m', 'Start task');
+  await startRepo(dir, 'Start task');
   return dir;
 }
