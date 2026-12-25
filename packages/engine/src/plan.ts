@@ -2,9 +2,14 @@ export type Owner = 'claude' | 'agy';
 export const AGENT_NAMES: Record<Owner, string> = { claude: 'Claude', agy: 'Antigravity' };
 export type Status = 'planned' | 'working' | 'reviewed' | 'held' | 'failed' | 'merged';
 
+/** What sort of work a job is, for the record of who does what well. */
+export const JOB_KINDS = ['screen', 'logic', 'tests', 'docs', 'refactor', 'setup'] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+
 export interface Subtask {
   id: string;
   title: string;
+  kind?: JobKind;
   owner: Owner;
   files: string[];
   dependsOn: string[];
@@ -78,9 +83,10 @@ export function validatePlan(raw: unknown, at: { base: string; baseSha: string; 
     if (typeof s.title !== 'string' || !s.title.trim()) errors.push(`${id}: missing title`);
     if (!isStrList(s.files) || s.files.length === 0) errors.push(`${id}: list the files it may change`);
     const deps = isStrList(s.dependsOn) ? s.dependsOn : [];
+    const kind = JOB_KINDS.find((k) => k === s.kind);
     const check = typeof s.doneCheck === 'string' && s.doneCheck.trim() ? s.doneCheck.trim() : null;
     subtasks.push({
-      id, title: String(s.title ?? ''), owner: owner as Owner,
+      id, title: String(s.title ?? ''), ...(kind && { kind }), owner: owner as Owner,
       files: isStrList(s.files) ? s.files : [], dependsOn: deps, doneCheck: check,
       ...(isStrList(s.good) && s.good.length && { good: s.good.slice(0, 8) }), status: 'planned',
     });

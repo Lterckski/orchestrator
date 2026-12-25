@@ -9,6 +9,7 @@ import { REFUSED_BEFORE, extractJson, fixBrief, lastBrief, parseTogether, parseV
 import { TRY_FILE, describeLooks, parseTryIt, type LookAt, type TryIt } from './look.js';
 import { whatToOpen } from './preview.js';
 import { STEPS_FILE, actionOf, parseSteps, type Step } from './progress.js';
+import { addRecord, type JobRecord } from './record.js';
 import type { AgentResult, AgentSettings } from './types.js';
 import { forgetGoal, noteGoal } from './projects.js';
 import { newTaskFolder, tasksRoot } from './tasks.js';
@@ -258,6 +259,9 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     emit({ type: 'status', id: s.id, status, note });
   };
 
+  /** Time the agents spent on each job, for its record. */
+  const spent = new Map<string, { task: number; review: number; fix: number }>();
+
   const run = async (agent: Owner, s: Pick<Subtask, 'id' | 'doneCheck'>, worktree: string, prompt: string, job: 'task' | 'review' | 'fix') => {
     opts.signal?.throwIfAborted();
     const id = job === 'fix' ? `${s.id}-fix` : s.id;
@@ -273,10 +277,14 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
       last = now;
     };
     const settings = settingsFor(agent, job, opts);
+    const from = Date.now();
     const r =
       agent === 'agy'
         ? await runAgy({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.agyBin, settings, signal: opts.signal })
         : await runClaude({ id, worktree, prompt, stateDir: state, kind, allowCommand, onLine, bin: opts.claudeBin, settings, signal: opts.signal });
+    const time = spent.get(s.id) ?? { task: 0, review: 0, fix: 0 };
+    time[job] += Date.now() - from;
+    spent.set(s.id, time);
     if (r.outcome === 'stopped') opts.signal?.throwIfAborted();
     if (r.outcome === 'cap' && !capped[agent]) {
       capped[agent] = true;
@@ -341,11 +349,12 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
     for (const d of plan.subtasks) if (d.status !== 'merged' && s.dependsOn.includes(d.id)) s.from = await merge(wt, jobRef(plan, d.id), `Start from ${d.id}`);
     const asks = newAsks(s); // the ones in the brief: more can come in while the agent works
     const built = await build(s, wt, taskBrief(s, wt, plan));
-    if (!built) return;
+    if (!built) return void (s.status === 'failed' && record(s, { result: 'failed' }));
     let { handoff, check } = built;
     asks.forEach((a) => (a.done = true));
     if (newAsks(s).length) ({ check, handoff } = await fix(s, wt, '', handoff));
     let rv = await review(s, wt, check, handoff);
+    const firstReview = rv.verdict;
 
     if (rv.verdict === 'CHANGES' && !capped[s.owner]) {
       const f = await fix(s, wt, rv.text, handoff);
@@ -353,6 +362,13 @@ export async function runAll(dir: string, plan: Plan, opts: EngineOptions = {}):
       if (f.changed) rv = await review(s, wt, check, handoff);
     }
     setReviewed(s, rv, check); // changes asked for since then start one more round: see the loop below
+    const lines = (await diffAgainst(repo, startOf(plan, s), jobRef(plan, s.id))).split('\n').filter((l) => /^\+(?!\+\+ )/.test(l)).length;
+    record(s, { result: 'reviewed', lines, reviewer: rv.reviewer, firstReview, lastReview: rv.verdict, ...(s.doneCheck && { check: check.startsWith('pass') ? 'pass' : 'fail' }) });
+  };
+
+  const record = (s: Subtask, how: Pick<JobRecord, 'result'> & Partial<JobRecord>) => {
+    const t = spent.get(s.id) ?? { task: 0, review: 0, fix: 0 };
+    addRecord({ at: new Date().toISOString(), kind: s.kind ?? 'other', agent: s.owner, ...settingsFor(s.owner, 'task', opts), buildMs: t.task, fixMs: t.fix, reviewMs: t.review, ...how });
   };
 
   const setReviewed = (s: Subtask, rv: { reviewer: Owner; verdict?: string }, check: string) =>

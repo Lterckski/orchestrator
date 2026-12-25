@@ -1,4 +1,4 @@
-import { AGENT_NAMES, waitsFor, type Owner, type Plan, type Subtask } from './plan.js';
+import { AGENT_NAMES, JOB_KINDS, waitsFor, type Owner, type Plan, type Subtask } from './plan.js';
 import { TRY_FILE } from './look.js';
 import { STEPS_FILE } from './progress.js';
 import { READ_ONLY } from './types.js';
@@ -35,6 +35,7 @@ Rules for the plan:
 - Subtasks that could run at the same time MUST NOT change the same file. If two need the same file, make one depend on the other.
 - If a subtask uses code another subtask writes (calls it, loads its file, tests it or documents it), it MUST list that subtask in dependsOn, so it starts from the real code. Subtasks that run at the same time can't see each other's work and must not need to guess at it.
 - ${ownerRule}
+- kind: what the subtask mostly is, one of ${JOB_KINDS.join(', ')}.
 - One job owns everything a person sees and does on a screen: its layout, its look and the code behind its buttons and keys. Split off what stands alone, such as logic with tests, data or docs. If the user asked for a different split, follow it, and say in "good" which job owns how the screen behaves.
 - good: 3 to 6 points a person could check by using the finished work, for this subtask. The user wants the best version of what they asked for, so write down what a careful maker of this kind of thing would never leave out, also when the goal doesn't mention it: what is shown after every action, what happens on mistakes, empty input and very long input, how it looks on a small window. Be concrete: "While typing 12 + 3 the display shows 12 + 3, not only the last number", not "good usability". Stay inside the goal: no extra features.
 - doneCheck: one shell command that proves the subtask works (for example "npm test"), or null when only a review can check it. A command that only checks that files or words exist (grep, test -f) proves nothing: use null instead. It must not use git, rm, curl, wget or sudo.
@@ -43,7 +44,7 @@ Otherwise reply with only this JSON in a \`\`\`json block, nothing else:
 {
   "goal": "<the goal>",
   "subtasks": [
-    { "id": "t1", "title": "<short imperative>", "owner": ${ctx.only ? `"${ctx.only}"` : '"claude" | "agy"'}, "files": ["<path>", ...], "dependsOn": ["<id>", ...], "good": ["<point>", ...], "doneCheck": "<command>" | null }
+    { "id": "t1", "title": "<short imperative>", "kind": "<kind>", "owner": ${ctx.only ? `"${ctx.only}"` : '"claude" | "agy"'}, "files": ["<path>", ...], "dependsOn": ["<id>", ...], "good": ["<point>", ...], "doneCheck": "<command>" | null }
   ]
 }`;
 }

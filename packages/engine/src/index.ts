@@ -11,6 +11,7 @@ export * from './claude.js';
 export * from './projects.js';
 export * from './git.js';
 export * from './ledger.js';
+export * from './record.js';
 export * from './types.js';
 export * from './progress.js';
 export { main as runCli, report } from './cli.js';
