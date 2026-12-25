@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import type { SideGoal, SidebarData } from '../../preload/index';
+import { FolderIcon } from './Home';
 import { Mark } from './Mark';
 import type { Page } from './pages';
 
@@ -30,19 +31,32 @@ type Props = {
   /** Changes whenever the lists may have changed (a goal planned, a run moved on). */
   refresh: number;
   onNew: () => void;
+  /** Start a goal without a project. */
+  onNewChat: () => void;
+  onAddProject: () => void;
   onOpenPage: (key: string) => void;
   onOpenRun: (path: string, isTask: boolean, goal: SideGoal) => void;
-  onOpenProject: (path: string, isTask: boolean) => void;
+  /** Start a goal in this project. */
+  onOpenProject: (path: string) => void;
   onHide: () => void;
   children?: ReactNode;
 };
 
-/** Left rail: every run by project, each with its status, and the usage meters below. */
-export function Sidebar({ current, planning, currentKey, refresh, onNew, onOpenPage, onOpenRun, onOpenProject, onHide, children }: Props) {
+const loadClosed = (): Record<string, boolean> => {
+  try {
+    return JSON.parse(localStorage.getItem('closed projects') ?? '{}');
+  } catch {
+    return {};
+  }
+};
+
+/** Left rail: projects with their goals, chats (goals without a project), and the usage meters below. */
+export function Sidebar({ current, planning, currentKey, refresh, onNew, onNewChat, onAddProject, onOpenPage, onOpenRun, onOpenProject, onHide, children }: Props) {
   const api = window.orchestrator;
   const [data, setData] = useState<SidebarData | null>(null);
   const [query, setQuery] = useState('');
-  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const [closed, setClosedState] = useState(loadClosed);
+  const setClosed = (c: Record<string, boolean>) => (setClosedState(c), localStorage.setItem('closed projects', JSON.stringify(c)));
   const [all, setAll] = useState<Record<string, boolean>>({});
 
   const load = () => api.listSidebar().then(setData);
@@ -72,27 +86,48 @@ export function Sidebar({ current, planning, currentKey, refresh, onNew, onOpenP
     );
   };
 
+  const planRow = (p: Page) => (
+    <button key={p.key} className={`side-run${p.key === currentKey ? ' on' : ''}`} title={p.goal} onClick={() => onOpenPage(p.key)}>
+      <span className="icon run" aria-hidden>
+        {p.draft ? '◆' : '●'}
+      </span>
+      <span className="side-name">{p.goal}</span>
+      <span className={`note ${p.draft ? 'warn' : 'run'}`}>{p.draft ? 'Your turn' : 'Planning'}</span>
+    </button>
+  );
+
+  /** What a folded project still has to say: something waits for you, or something is going on. */
+  const news = (goals: SideGoal[], plans: Page[]) => {
+    if (goals.some((g) => g.status === 'asking') || plans.some((p) => p.draft)) return { word: 'Your turn', tone: 'warn' };
+    if (goals.some((g) => g.status === 'running')) return { word: 'Running', tone: 'run' };
+    if (plans.length) return { word: 'Planning', tone: 'run' };
+  };
+
   const project = (path: string, goals: SideGoal[], pinned: boolean) => {
     const label = folderName(path);
+    const plans = planning.filter((p) => !p.isTask && p.repo === path && (!q || hit(label) || hit(p.goal)));
     const found = q && !hit(label) ? goals.filter((g) => hit(g.goal)) : goals;
-    if (q && !hit(label) && !found.length) return null;
+    if (q && !hit(label) && !found.length && !plans.length) return null;
     const open = !!q || !closed[path];
+    const note = open ? undefined : news(goals, plans);
     return (
       <section key={path} className="side-group">
         <div className="side-head">
-          <button className={`side-project${path === current.path ? ' on' : ''}`} title={`New goal in ${path}`} onClick={() => onOpenProject(path, false)}>
-            {label}
+          <button className={`side-project${path === current.path ? ' on' : ''}`} title={path} aria-label={label} aria-expanded={open} disabled={!!q} onClick={() => setClosed({ ...closed, [path]: open })}>
+            <FolderIcon />
+            <span className="side-label">{label}</span>
+            <span className={`chev${open ? ' down' : ''}`} aria-hidden>
+              ›
+            </span>
+            {note && <span className={`note ${note.tone}`}>{note.word}</span>}
           </button>
-          {goals.length > 0 && !q && (
-            <button className="side-icon" aria-label={`${open ? 'Hide' : 'Show'} goals in ${label}`} aria-expanded={open} onClick={() => setClosed((c) => ({ ...c, [path]: open }))}>
-              <span className={`chev${open ? ' down' : ''}`} aria-hidden>
-                ›
-              </span>
-            </button>
-          )}
+          <button className="side-icon" aria-label={`Start a goal in ${label}`} title={`Start a goal in ${label}`} onClick={() => onOpenProject(path)}>
+            <PlusIcon />
+          </button>
           <button
             className={`side-icon${pinned ? ' on' : ''}`}
             aria-label={`${pinned ? 'Unpin' : 'Pin'} ${label}`}
+            title={pinned ? 'Unpin' : 'Pin to the top'}
             aria-pressed={pinned}
             onClick={async () => {
               await api.pinProject(path, !pinned);
@@ -103,21 +138,40 @@ export function Sidebar({ current, planning, currentKey, refresh, onNew, onOpenP
           </button>
         </div>
         {open && (
-          <>
+          <div className="side-goals">
+            {plans.map(planRow)}
             {(q || all[path] ? found : found.slice(0, SHOWN)).map((g) => row(path, false, g))}
+            {!goals.length && !plans.length && <p className="faint side-empty">No goals yet</p>}
             {!q && found.length > SHOWN && (
               <button className="side-more" onClick={() => setAll((a) => ({ ...a, [path]: !a[path] }))}>
                 {all[path] ? 'Show fewer' : `View all ${found.length}`}
               </button>
             )}
-          </>
+          </div>
         )}
       </section>
     );
   };
 
   const projects = (data?.projects ?? []).map((p) => project(p.path, p.goals, p.pinned)).filter(Boolean) as ReactElement[];
-  const tasks = (data?.tasks ?? []).flatMap((t) => t.goals.filter((g) => !q || hit(g.goal)).map((g) => row(t.path, true, g)));
+  const chats = [
+    ...planning.filter((p) => p.isTask && (!q || hit(p.goal))).map(planRow),
+    ...(data?.tasks ?? []).flatMap((t) => t.goals.filter((g) => !q || hit(g.goal)).map((g) => row(t.path, true, g))),
+  ];
+
+  /** Projects or Chats. While searching, a part without matches is left out. */
+  const part = (name: string, add: string, onAdd: () => void, rows: ReactElement[], empty: string) =>
+    (rows.length > 0 || !q) && (
+      <section className="side-part" aria-label={name}>
+        <div className="side-head">
+          <h3>{name}</h3>
+          <button className="side-icon on" aria-label={add} title={add} onClick={onAdd}>
+            <PlusIcon />
+          </button>
+        </div>
+        {rows.length ? rows : data && <p className="faint side-empty">{empty}</p>}
+      </section>
+    );
 
   return (
     <nav className="sidebar" aria-label="Runs">
@@ -139,23 +193,9 @@ export function Sidebar({ current, planning, currentKey, refresh, onNew, onOpenP
       </button>
       <input className="side-search" type="search" placeholder="Search" aria-label="Search projects and goals" value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="side-scroll">
-        {planning.map((p) => (
-          <button key={p.key} className={`side-run${p.key === currentKey ? ' on' : ''}`} title={p.goal} onClick={() => onOpenPage(p.key)}>
-            <span className="icon run" aria-hidden>
-              {p.draft ? '◆' : '●'}
-            </span>
-            <span className="side-name">{p.goal}</span>
-            <span className={`note ${p.draft ? 'warn' : 'run'}`}>{p.draft ? 'Your turn' : 'Planning'}</span>
-          </button>
-        ))}
-        {projects}
-        {tasks.length > 0 && (
-          <section className="side-group">
-            <h3>Tasks</h3>
-            {tasks}
-          </section>
-        )}
-        {data && !projects.length && !tasks.length && !planning.length && <p className="faint side-empty">{q ? 'Nothing matches.' : 'Your goals show up here.'}</p>}
+        {part('Projects', 'Add a project', onAddProject, projects, 'Add a folder to keep its goals together.')}
+        {part('Chats', 'New chat', onNewChat, chats, 'Goals without a project show up here.')}
+        {q && !projects.length && !chats.length && <p className="faint side-empty">Nothing matches.</p>}
       </div>
       {children}
     </nav>
@@ -167,6 +207,14 @@ export function SideIcon() {
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
       <rect x="1.5" y="2.5" width="13" height="11" rx="2.5" />
       <path d="M6 2.5v11" />
+    </svg>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
+      <path d="M6 1.5v9M1.5 6h9" />
     </svg>
   );
 }

@@ -284,7 +284,7 @@ function AgentSetting({ id, models, pick, save }: { id: Owner; models: ModelGrou
   );
 }
 
-const FolderIcon = () => (
+export const FolderIcon = () => (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
     <path d="M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H8L6.5 3.5h-4a1 1 0 0 0-1 1z" />
   </svg>

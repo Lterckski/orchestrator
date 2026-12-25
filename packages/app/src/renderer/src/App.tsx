@@ -127,6 +127,11 @@ export function App() {
     relist();
   }
 
+  async function chooseFolder(d: Draft) {
+    const dir = await api.chooseRepo();
+    if (dir) useFolder(dir, { ...d, isTask: false, error: '' });
+  }
+
   async function plan() {
     const { goal, repo, isTask, chat } = draft;
     const message = goal.trim();
@@ -286,9 +291,11 @@ export function App() {
           planning={Object.values(pages).filter((p) => p.stage === 'planning')}
           refresh={listed}
           onNew={startNew}
+          onNewChat={() => toStart({ ...emptyDraft, isTask: true, goal: page ? '' : draft.goal })}
+          onAddProject={() => chooseFolder(page ? emptyDraft : draft)}
           onOpenPage={openPage}
           onOpenRun={openRun}
-          onOpenProject={(path, isTask) => useFolder(path, { ...emptyDraft, isTask, goal: page ? '' : draft.goal })}
+          onOpenProject={(path) => useFolder(path, { ...emptyDraft, goal: page ? '' : draft.goal })}
           onHide={() => setSide(false)}
         >
           <Meters usage={usage} onRead={readUsage} />
@@ -319,10 +326,7 @@ export function App() {
                   setGoal={(goal) => setDraft((d) => ({ ...d, goal }))}
                   canPlan={agentsReady && !checking}
                   onPlan={plan}
-                  onChooseFolder={async () => {
-                    const dir = await api.chooseRepo();
-                    if (dir) useFolder(dir, { ...draft, isTask: false, error: '' });
-                  }}
+                  onChooseFolder={() => chooseFolder(draft)}
                   onOpenFolder={(path) => useFolder(path, { ...draft, isTask: false, error: '' })}
                   onNoFolder={() => (setDraft((d) => ({ ...d, repo: null, isTask: true })), setRepoError(''))}
                   choices={agents}
