@@ -1,10 +1,24 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { orchHome } from './claude.js';
+import { stateDirOf } from './git.js';
 import { runProcess } from './proc.js';
 
 /** Where tasks without a project live: ~/Orchestrator/tasks. */
 export const tasksRoot = () => join(homedir(), 'Orchestrator', 'tasks');
+
+/** Where a goal without a project is talked over and planned. It gets a task folder only when its plan is approved (keepTask). */
+export const draftsRoot = () => join(orchHome(), 'drafts');
+
+/** Remove drafts from chats that never became a plan. Only ones older than a day: a newer one may still be in use. */
+export function clearDrafts(root = draftsRoot()): void {
+  if (!existsSync(root)) return;
+  for (const name of readdirSync(root)) {
+    const dir = join(root, name);
+    if (Date.now() - statSync(dir).mtimeMs > 24 * 60 * 60_000 && !existsSync(join(stateDirOf(dir), 'goals.jsonl'))) rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 /** Short, safe folder name from a goal. */
 export function slug(goal: string): string {

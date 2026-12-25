@@ -33,14 +33,25 @@ export async function preflight(dir: string): Promise<{ repo: string; base: stri
   return { repo, base, baseSha };
 }
 
+const worktreeQueue = new Map<string, Promise<unknown>>();
+
+/** Change a repo's worktrees one at a time: `git worktree add` can fail when it reads another one that is half made. */
+function inTurn<T>(repo: string, change: () => Promise<T>): Promise<T> {
+  const turn = (worktreeQueue.get(repo) ?? Promise.resolve()).then(change);
+  worktreeQueue.set(repo, turn.catch(() => {}));
+  return turn;
+}
+
 /** New worktree on branch orch/<id>, starting from base. */
-export async function addWorktree(repo: string, id: string, base: string): Promise<string> {
-  const branch = `orch/${id}`;
-  if ((await git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`)).code === 0)
-    throw new Error(`Branch ${branch} already exists from an earlier run. Merge or delete it first.`);
-  const wt = worktreeOf(repo, id);
-  await gitOk(repo, 'worktree', 'add', '-q', wt, '-b', branch, base);
-  return wt;
+export function addWorktree(repo: string, id: string, base: string): Promise<string> {
+  return inTurn(repo, async () => {
+    const branch = `orch/${id}`;
+    if ((await git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`)).code === 0)
+      throw new Error(`Branch ${branch} already exists from an earlier run. Merge or delete it first.`);
+    const wt = worktreeOf(repo, id);
+    await gitOk(repo, 'worktree', 'add', '-q', wt, '-b', branch, base);
+    return wt;
+  });
 }
 
 /** Whether the repo itself has files where the orchestrator keeps its own. */
@@ -89,15 +100,19 @@ export async function merge(repo: string, id: string, message: string): Promise<
 }
 
 /** Remove a merged worktree and its branch. The folder may already be gone if the run is an old one. */
-export async function removeWorktree(repo: string, id: string): Promise<void> {
-  await git(repo, 'worktree', 'remove', '--force', worktreeOf(repo, id));
-  await git(repo, 'worktree', 'prune');
-  await git(repo, 'branch', '-d', `orch/${id}`);
+export function removeWorktree(repo: string, id: string): Promise<void> {
+  return inTurn(repo, async () => {
+    await git(repo, 'worktree', 'remove', '--force', worktreeOf(repo, id));
+    await git(repo, 'worktree', 'prune');
+    await git(repo, 'branch', '-d', `orch/${id}`);
+  });
 }
 
 /** Throw away an unfinished worktree and its branch, if they exist (a job stopped by a usage limit). */
-export async function discardWorktree(repo: string, id: string): Promise<void> {
-  await git(repo, 'worktree', 'remove', '--force', worktreeOf(repo, id));
-  await git(repo, 'worktree', 'prune');
-  await git(repo, 'branch', '-D', `orch/${id}`);
+export function discardWorktree(repo: string, id: string): Promise<void> {
+  return inTurn(repo, async () => {
+    await git(repo, 'worktree', 'remove', '--force', worktreeOf(repo, id));
+    await git(repo, 'worktree', 'prune');
+    await git(repo, 'branch', '-D', `orch/${id}`);
+  });
 }

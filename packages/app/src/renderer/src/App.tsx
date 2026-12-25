@@ -135,7 +135,7 @@ export function App() {
     if (!message || !agentsReady || checking) return;
     if (repo && Object.values(pages).some((p) => p.stage === 'planning' && !p.draft && p.repo === repo.repo)) return setDraft({ ...draft, error: 'Another goal is being planned in this project. Send this one when that plan is ready.' });
     const key = `planning ${++planned}`;
-    dispatch({ type: 'put', page: newPage({ key, repo: repo?.repo ?? null, base: repo?.base ?? '', isTask: isTask || !repo, goal: message, planner: only ?? planner }) });
+    dispatch({ type: 'put', page: newPage({ key, repo: repo?.repo ?? null, base: repo?.base ?? '', unsaved: repo?.unsaved, isTask: isTask || !repo, goal: message, planner: only ?? planner }) });
     show(key);
     setDraft(emptyDraft);
 
@@ -148,11 +148,11 @@ export function App() {
     const was: Draft = { goal: message, repo, isTask, chat, error: '' };
     let where = repo;
     if (!where) {
-      // No folder picked: the goal runs as a task in a new folder.
+      // No folder picked: it is planned in a draft, and gets a task folder when the plan is approved.
       const t = await api.newTask(message);
       if (!t.ok) return back({ ...was, error: t.error });
       where = t.value;
-      dispatch({ type: 'set', key, to: { repo: where.repo, base: where.base } });
+      dispatch({ type: 'set', key, to: { repo: where.repo, base: where.base, unsaved: true } });
     }
     was.repo = where;
     was.isTask = isTask || !repo;
@@ -162,7 +162,7 @@ export function App() {
     if (!r.value) return back(was); // stopped
     if ('reply' in r.value) return back({ ...was, goal: '', chat: [...chat, { who: 'you', text: message }, { who: r.value.by, text: r.value.reply }] });
     const p = r.value.plan;
-    const next = pageFrom({ key: `${where.repo}\n${p.run}`, repo: where.repo, plan: p, live: false, gate: null }, was.isTask);
+    const next = pageFrom({ key: `${where.repo}\n${p.run}`, repo: where.repo, unsaved: where.unsaved, plan: p, live: false, gate: null }, was.isTask);
     dispatch({ type: 'put', page: { ...next, planner: only ?? planner } });
     dispatch({ type: 'drop', key });
     if (at.current === key) show(next.key);
@@ -196,7 +196,17 @@ export function App() {
     // Someone asking for one more fix keeps reading the review. Anything else is a run to watch.
     const fix = ids?.length === 1 && p.plan.subtasks.find((s) => s.id === ids[0])?.status === 'reviewed';
     if (!fix) dispatch({ type: 'set', key: p.key, to: { view: 'run' } });
-    const r = await (ids ? api.runAgain(p.repo, p.plan.run, ids, owner ?? null, agents) : api.startRun(p.repo, p.plan.run, agents));
+    if (p.unsaved) {
+      const kept = await api.keepTask(p.repo, p.plan.run);
+      if (!kept.ok) return dispatch({ type: 'end', key: p.key, error: kept.error });
+      const was = p.key;
+      p = { ...pageFrom(kept.value, true), planner: p.planner, view: 'run' };
+      dispatch({ type: 'put', page: p });
+      dispatch({ type: 'start', key: p.key });
+      dispatch({ type: 'drop', key: was });
+      if (at.current === was) show(p.key);
+    }
+    const r = await (ids ? api.runAgain(p.repo!, p.plan!.run!, ids, owner ?? null, agents) : api.startRun(p.repo!, p.plan!.run!, agents));
     dispatch({ type: 'end', key: p.key, plan: r.ok ? r.value : undefined, error: r.ok ? '' : r.error });
     relist();
   }
@@ -345,7 +355,7 @@ export function App() {
           <>
             <header className="page-head">
               {!side && <ShowSide onShow={() => setSide(true)} />}
-              <Title text={page.goal} where={page.repo ? `${page.repo.split('/').pop()} · ${page.base}` : 'New task folder'} />
+              <Title text={page.goal} where={page.repo && !page.unsaved ? `${page.repo.split('/').pop()} · ${page.base}` : 'New task folder'} />
               <Segments label="Stages" value={page.view} options={VIEWS.map((v) => ({ ...v, off: !reached(v.value) }))} onPick={(view) => dispatch({ type: 'set', key: page.key, to: { view } })} />
               {page.stage === 'running' && (
                 <button onClick={() => setQuestion('stop')} disabled={page.stopping}>

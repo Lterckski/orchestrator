@@ -12,7 +12,10 @@ bins=$(dirname "$0")
 [ "$1" = models ] && { cat "$bins/${name}.models" 2>/dev/null; exit 0; }
 [ "$1" = usage ] && { cat "$bins/${name}.usage" 2>/dev/null || echo '{}'; exit 0; }
 prompt="$2"
-id=$(printf '%s' "$prompt" | sed -n 's/^Task \\(t[0-9]*\\):.*/\\1/p' | head -1)
+# The shell finds the id by itself: a pipe through sed that comes back empty would write ".txt" and still look like work.
+id=\${prompt#*"
+Task t"}
+[ "$id" = "$prompt" ] && id= || id=t\${id%%:*}
 refused() { [ -f "$bins/${name}.refused" ] && { echo 'auto-denied' >&2; printf '%s' '${wrap('')}'; exit 0; }; }
 case "$*" in
   *"${planFlag}"*)
@@ -25,6 +28,7 @@ case "$*" in
 esac
 [ -f "$bins/${name}.cap" ] && { echo "RESOURCE_EXHAUSTED: quota" >&2; exit 1; }
 refused
+[ -n "$id" ] || { echo "fake ${name}: no task id in the prompt" >&2; exit 1; }
 touch "$bins/started.$id"
 [ -f "$bins/${name}.delay" ] && sleep "$(cat "$bins/${name}.delay")"
 # Barrier: wait (up to 5s) until N jobs have started, to prove they run side by side.

@@ -59,6 +59,11 @@ describe('runAgy', () => {
     expect(JSON.parse(agySettings('review')).permissions.allow).toEqual(expect.arrayContaining(['command(find)', 'command(sort)', 'command(uniq)']));
   });
 
+  it('allows checking which tools are installed, as agy does when it plans in a new folder', () => {
+    // The line agy 1.6.4 ran: ls -la && which node python3 || true
+    expect(JSON.parse(agySettings('plan')).permissions.allow).toEqual(expect.arrayContaining(['command(ls)', 'command(which)', 'command(true)']));
+  });
+
   it('denies the forms of find that delete files or start other programs', () => {
     const { deny } = JSON.parse(agySettings('task')).permissions;
     expect(deny).toContain('command(regex:find .* -delete)');
