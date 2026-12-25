@@ -42,6 +42,15 @@ describe('validatePlan', () => {
     expect(validatePlan(clash, { base: 'm', baseSha: 'a' }).errors.join()).toMatch(/t1 and t2 both change src\/settings.tsx/);
   });
 
+  it("makes a job wait for the job whose file its title names, so it never guesses at that file's code", () => {
+    const job = (id: string, title: string, files: string[]) => ({ id, title, owner: 'claude', files, dependsOn: [], doneCheck: null });
+    const deps = (...subtasks: object[]) => validatePlan({ goal: 'x', subtasks }, { base: 'm', baseSha: 'a' }).plan!.subtasks.map((s) => s.dependsOn);
+    // The real plan of the calculator whose two halves didn't fit together.
+    expect(deps(job('t1', 'Write calculation logic in calc.js with unit tests', ['calc.js', 'calc.test.js']), job('t2', 'Build index.html and app.js, wired to calc.js', ['index.html', 'app.js']), job('t3', 'Write README.md: how to open index.html', ['README.md']))).toEqual([[], ['t1'], ['t2']]);
+    expect(deps(job('t1', 'Write src/a.js for b.js', ['src/a.js']), job('t2', 'Write b.js using a.js', ['b.js']))).toEqual([[], []]); // each names the other: no telling who goes first
+    expect(deps(job('t1', 'Write a.js', ['a.js']), job('t2', 'Write data.js and a.json', ['data.js', 'a.json']))).toEqual([[], []]);
+  });
+
   it('rejects input that is not a plan at all', () => {
     expect(validatePlan('nope', { base: 'm', baseSha: 'a' }).errors.length).toBeGreaterThan(0);
   });

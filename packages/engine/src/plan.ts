@@ -63,25 +63,40 @@ export function validatePlan(raw: unknown, at: { base: string; baseSha: string; 
   }
   for (const s of subtasks) for (const d of s.dependsOn) if (!ids.has(d)) errors.push(`${s.id}: unknown dependency ${d}`);
 
+  if (!errors.length) waitForNamedFiles(subtasks);
   errors.push(...clashes(subtasks));
 
   if (errors.length) return { errors };
   return { plan: { goal: String(r.goal ?? ''), base: at.base, baseSha: at.baseSha, subtasks, ...(at.only && { only: at.only }) }, errors };
 }
 
+/** Whether one job waits for another, directly or through others. */
+function waitsFor(subtasks: Subtask[], from: string, to: string, seen = new Set<string>()): boolean {
+  if (seen.has(from)) return false;
+  seen.add(from);
+  const s = subtasks.find((x) => x.id === from);
+  return !!s && s.dependsOn.some((d) => d === to || waitsFor(subtasks, d, to, seen));
+}
+
+/** A job whose title names a file another job writes ("wired to calc.js") needs the real file, so it waits for that job. */
+function waitForNamedFiles(subtasks: Subtask[]): void {
+  const names = (a: Subtask, b: Subtask) =>
+    b.files.some((f) => {
+      const base = f.split('/').pop()!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return !!base && !a.files.includes(f) && new RegExp(`(?<![\\w.-])${base}(?![\\w-]|\\.\\w)`).test(a.title);
+    });
+  for (const a of subtasks)
+    for (const b of subtasks)
+      if (a !== b && names(a, b) && !names(b, a) && !waitsFor(subtasks, a.id, b.id) && !waitsFor(subtasks, b.id, a.id)) a.dependsOn = [...a.dependsOn, b.id];
+}
+
 /** Subtasks with no dependency path between them may run at once, so they must not share files. */
 export function clashes(subtasks: Subtask[]): string[] {
   const errors: string[] = [];
-  const reaches = (from: string, to: string, seen = new Set<string>()): boolean => {
-    if (seen.has(from)) return false;
-    seen.add(from);
-    const s = subtasks.find((x) => x.id === from);
-    return !!s && s.dependsOn.some((d) => d === to || reaches(d, to, seen));
-  };
   for (let i = 0; i < subtasks.length; i++)
     for (let j = i + 1; j < subtasks.length; j++) {
       const a = subtasks[i], b = subtasks[j];
-      if (reaches(a.id, b.id) || reaches(b.id, a.id)) continue;
+      if (waitsFor(subtasks, a.id, b.id) || waitsFor(subtasks, b.id, a.id)) continue;
       for (const f of a.files) if (b.files.includes(f)) errors.push(`${a.id} and ${b.id} both change ${f} but could run at the same time.`);
     }
   return errors;
