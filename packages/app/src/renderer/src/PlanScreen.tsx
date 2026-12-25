@@ -55,16 +55,7 @@ export function PlanScreen({ plan, usage, act }: { plan: Plan; usage: Usage | nu
           {plural(plan.subtasks.length, 'job')}
           {rows.length > 1 && ` in ${rows.length} waves`}
         </h2>
-        {act && (
-          <div className="actions">
-            <button className="quiet" onClick={act.discard} disabled={asking}>
-              Discard
-            </button>
-            <button className="primary" onClick={act.approve} disabled={asking || !!form}>
-              Approve and start
-            </button>
-          </div>
-        )}
+        {act && <p className="faint">Nothing runs until you approve.</p>}
       </div>
       <div className={`scroll${asking ? ' dim' : ''}`}>
         {low.map((a) => {
@@ -158,10 +149,18 @@ export function PlanScreen({ plan, usage, act }: { plan: Plan; usage: Usage | nu
                 <StopPlanning onStop={act.stopAsking} />
               </>
             ) : (
-              <button onClick={send} disabled={!change.trim()}>
+              <button className="quiet" onClick={send} disabled={!change.trim()}>
                 Send
               </button>
             )}
+            <div className="decide">
+              <button className="quiet" onClick={act.discard} disabled={asking}>
+                Discard
+              </button>
+              <button className="primary" onClick={act.approve} disabled={asking || !!form}>
+                Approve and start
+              </button>
+            </div>
           </div>
         </div>
       )}

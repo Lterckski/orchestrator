@@ -291,8 +291,9 @@ button.card.planned { opacity: 0.6; }
 .ask-bar { padding: 12px 24px 18px; border-top: 1px solid var(--rule); }
 .ask-bar .chat { max-height: 24vh; margin-bottom: 12px; }
 .ask-bar .alert { margin-bottom: 10px; }
-.ask-bar .row { display: flex; align-items: center; gap: 8px; }
-.ask-bar textarea { padding: 10px 14px; field-sizing: content; max-height: 160px; }
+.ask-bar .row { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.ask-bar textarea { flex: 1 1 260px; width: auto; padding: 10px 14px; field-sizing: content; max-height: 160px; }
+.decide { display: flex; gap: 8px; padding-left: 12px; margin-left: 4px; border-left: 1px solid var(--rule-strong); }
 .ask-bar .working { flex: none; }
 .send { width: 34px; padding: 0; display: grid; place-items: center; flex: none; }
 
