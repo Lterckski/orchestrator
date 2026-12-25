@@ -27,7 +27,7 @@ Latest message: ${goal}
 
 If the latest message is not a request to change code or files here (for example a greeting, a question, or small talk), do not plan. Answer it briefly in plain text instead, and reply with only {"reply": "<your answer>"} in a \`\`\`json block.
 
-Read only what you need to plan (README, CLAUDE.md or AGENTS.md, the files the goal touches). Do not edit any file and do not run commands that change anything.
+Read only what you need to plan (README, CLAUDE.md or AGENTS.md, the files the goal touches). Do not edit any file. If you run commands, use only ${READ_ONLY.join(', ')}. Any other command, also inside a pipe, is refused and ends your planning.
 
 Rules for the plan:
 - 2 to 6 subtasks, ids t1, t2, ... in order.
