@@ -80,12 +80,13 @@ test('the cards and the jobs under them line up when one job title is longer', a
 
 test('a done agent has a button to see its jobs and open their changes, even before the review is in', async () => {
   const s = setup(two);
-  writeFileSync(join(s.bins, 'agy.delay'), '6');
-  writeFileSync(join(s.bins, 'agy.review-delay'), '6');
+  writeFileSync(join(s.bins, 'agy.delay'), '8');
+  writeFileSync(join(s.bins, 'agy.review-delay'), '8');
   const { app, page } = await run(s);
   const claude = page.getByTestId('desk-claude');
-  await expect(claude.getByRole('button')).toHaveCount(0); // still working
   await expect(claude).toHaveAttribute('data-mood', 'done');
+  await expect(page.getByTestId('desk-agy')).toHaveAttribute('data-mood', 'working');
+  await expect(page.getByTestId('desk-agy').getByRole('button')).toHaveCount(0); // only for an agent that is done
   await claude.getByRole('button', { name: 'View its work' }).click();
   const did = page.getByTestId('did-claude');
   await expect(did.getByRole('listitem')).toHaveCount(1);
