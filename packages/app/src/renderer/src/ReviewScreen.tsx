@@ -54,6 +54,8 @@ export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked
   const chosen = jobs.filter(ticked);
   const ready = jobs.filter(passed).length;
   const look = jobs.filter((s) => s.status === 'reviewed').length;
+  // Finished work that the button would leave behind: easy to miss, and the result can be useless without it.
+  const leftOut = !live && chosen.length ? jobs.filter((s) => s.status === 'reviewed' && !chosen.includes(s)) : [];
   const unfinished = plan.subtasks.filter((s) => s.status === 'held' || s.status === 'failed');
   // What the button would merge. With nothing ticked, or while the run goes on, the job that is open.
   const show = chosen.length && !live ? chosen : cur?.status === 'reviewed' ? [cur] : [];
@@ -103,6 +105,11 @@ export function ReviewScreen({ page, plan, repo, usage, picked, first, setPicked
       </div>
       <footer className="review-foot">
         <span className="faint grow">{page.isTask ? 'Saves on this Mac only.' : 'Merges on this Mac only. Cadre never pushes.'}</span>
+        {leftOut.length > 0 && (
+          <p className="warn left-out" role="status" data-testid="left-out">
+            ⚠ Not ticked, so not {page.isTask ? 'saved' : 'merged'}: {leftOut.map((s) => s.title).join(', ')}
+          </p>
+        )}
         {show.length > 0 && <PreviewButton disabled={merging} repo={repo} run={plan.run ?? ''} ids={show.map((s) => s.id)} base={plan.base} isTask={page.isTask} />}
         {live ? (
           <button className="primary" onClick={onBackToRun}>

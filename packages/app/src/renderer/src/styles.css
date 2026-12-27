@@ -381,6 +381,7 @@ p.working { display: inline-flex; align-items: center; gap: 10px; font-size: 13p
 .before summary { cursor: pointer; font-size: 13px; padding-bottom: 10px; }
 .review-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px var(--side); border-top: 1px solid var(--rule); }
 .review-foot .grow { flex: 1 1 200px; }
+.review-foot .left-out { flex: 1 0 100%; order: -1; font-size: 13px; overflow-wrap: anywhere; }
 .detail-live { margin-bottom: 16px; }
 .detail-live .live-job > :first-child { margin-top: 0; }
 .plain .line { color: var(--text-2); }
@@ -437,6 +438,9 @@ p.working { display: inline-flex; align-items: center; gap: 10px; font-size: 13p
 .sum { font-size: 14px; min-height: 49px; padding: 8px 0 20px; }
 .scroll.done ul { display: flex; flex-direction: column; gap: 6px; padding-bottom: 28px; overflow-wrap: anywhere; }
 .scroll.done li { display: flex; gap: 10px; }
+.scroll.done .banner { margin: 0 0 24px; }
+.scroll.done .banner ul { list-style: disc; padding: 6px 0 0 18px; }
+.scroll.done .banner li { display: list-item; }
 .scroll.done .cmd { margin-top: 8px; }
 .scroll.done .actions { padding-top: 24px; }
 
