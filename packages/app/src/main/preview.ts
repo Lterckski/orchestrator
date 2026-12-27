@@ -111,7 +111,14 @@ export function registerPreview(planFor: (dir: string, run: unknown) => { repo: 
         ended = server.ended;
         url = await server.url;
       } else {
-        if (!pages.length) throw new Error('There is no web page in this work, so there is nothing to show here.');
+        if (!pages.length) {
+          const waiting = !(Array.isArray(ids) && ids.length) ? plan.subtasks.filter((s) => s.status === 'reviewed') : [];
+          throw new Error(
+            waiting.length
+              ? `There is no web page in what you have so far. Finished but not added yet: ${waiting.map((s) => `“${s.title}”`).join(', ')}. Go to Review to preview and add them.`
+              : 'There is no web page in this work, so there is nothing to show here.',
+          );
+        }
         serveFiles(own, copy);
         me.pages = pages;
         url = pageUrl(pages[0]);

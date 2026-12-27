@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Plan } from '@orchestrator/engine';
-import { minutes, plural } from './jobs';
+import { emptyDesks } from './desks';
+import { minutes, plural, sayJob } from './jobs';
 import { Together } from './RunScreen';
 import { PreviewButton } from './Preview';
 import { lineCounts } from './useJob';
@@ -8,6 +9,8 @@ import { lineCounts } from './useJob';
 export function DoneScreen({ repo, plan, isTask, onNew, onChange, onPlanAgain }: { repo: string; plan: Plan; isTask: boolean; onNew: () => void; onChange: () => void; onPlanAgain: () => void }) {
   const api = window.orchestrator;
   const jobs = plan.subtasks.filter((s) => s.status === 'merged');
+  const left = plan.subtasks.filter((s) => s.status !== 'merged');
+  const count = left.length ? `${jobs.length} of ${plural(plan.subtasks.length, 'job')}` : plural(jobs.length, 'job');
   const [sum, setSum] = useState('');
   const [push, setPush] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -29,10 +32,11 @@ export function DoneScreen({ repo, plan, isTask, onNew, onChange, onPlanAgain }:
     <div className="scroll done">
       <div>
         <h2 className="serif" data-testid="done">
-          {isTask ? `Saved ${plural(jobs.length, 'job')} to your task folder` : `Merged ${plural(jobs.length, 'job')} into ${plan.base}`}
+          {isTask ? `Saved ${count} to your task folder` : `Merged ${count} into ${plan.base}`}
         </h2>
         <p className="faint num sum">{sum}</p>
-        <Together plan={plan} />
+        {/* The check was of all jobs together, so with some left out it says nothing about what is here. */}
+        {!left.length && <Together plan={plan} />}
         <ul>
           {jobs.map((s) => (
             <li key={s.id}>
@@ -43,6 +47,20 @@ export function DoneScreen({ repo, plan, isTask, onNew, onChange, onPlanAgain }:
             </li>
           ))}
         </ul>
+        {left.length > 0 && (
+          <div className="banner" role="status" data-testid="left">
+            <p>
+              <b>Not {isTask ? 'saved' : 'merged'} yet, so not in {isTask ? 'your folder' : plan.base}:</b>
+            </p>
+            <ul>
+              {left.map((s) => (
+                <li key={s.id}>
+                  {s.title} ({sayJob(s, plan, emptyDesks(), null).text})
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {push ? (
           <>
             <p>Nothing was pushed. When you're ready, paste this in Terminal:</p>
@@ -59,7 +77,12 @@ export function DoneScreen({ repo, plan, isTask, onNew, onChange, onPlanAgain }:
           </p>
         )}
         <div className="actions">
-          <button className="primary" onClick={onNew}>
+          {left.length > 0 && (
+            <button className="primary" onClick={onChange}>
+              Look at the other {left.length === 1 ? 'job' : plural(left.length, 'job')}
+            </button>
+          )}
+          <button className={left.length ? undefined : 'primary'} onClick={onNew}>
             New goal
           </button>
           <button onClick={onChange} title="Opens the jobs, where you can ask for a change to any of them">

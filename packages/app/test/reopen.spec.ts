@@ -54,7 +54,7 @@ test('an older run reopens after a restart and a newer run, and can still be mer
   await expect(page.getByTestId('error')).toContainText('uncommitted changes');
   rmSync(join(s.repo, 'dirty.txt'));
   await page.getByRole('button', { name: 'Merge 1 into main' }).click();
-  await expect(page.getByTestId('done')).toHaveText('Merged 1 job into main');
+  await expect(page.getByTestId('done')).toHaveText('Merged 1 of 2 jobs into main');
   expect(existsSync(join(s.repo, 't1.txt'))).toBe(true);
 
   // Reopened again: the merged job keeps its review but can't be merged twice.

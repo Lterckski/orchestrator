@@ -108,3 +108,8 @@
 - Question and Change can always both be picked. A change to a merged job becomes a new job on top of the merged work (`after`), with the same agent, files and check. It is reviewed, checked with the rest and merged with a yes, like any other job. Another change to the same job goes into that new job until it is merged. "Ask for a change" on Done opens the jobs.
 - Before, Change was switched off once a job was merged, and nothing said why.
 - Tested with fake agents only: 215 engine tests, 86 app tests.
+
+## 2026-12-27 (jobs left out of a merge)
+- In the budget tracker run, the job with the app's pages was left unticked (its second review still had two small points) and the README on top of it too. Two of four jobs were saved, Done showed "good to go", and Preview had no page to open.
+- Review now names finished jobs that aren't ticked, above the merge button. Done says "2 of 4 jobs", lists what is not in yet and why, and its main button opens those jobs. An empty preview names them too. What gets ticked at the start is the same as before.
+- Tested with fake agents only, on Linux.
